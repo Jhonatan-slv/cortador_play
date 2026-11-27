@@ -10,7 +10,8 @@ Transforma vídeos (seus arquivos ou links do YouTube) em **cortes verticais 108
 ## O que ele faz
 - **Vídeo completo**: divide o vídeo em partes seguidas (Parte 1, 2, 3...).
 - **Melhores momentos**: ouve o vídeo e sugere os trechos mais agitados; você assiste (▶) e escolhe.
-- **Formatos**: jogo + fundo desfocado, tela cheia, ou tela dividida (jogo em cima, personagem/câmera embaixo).
+- **Formatos**: jogo + fundo desfocado, tela cheia, ou tela dividida (vídeo inteiro em cima e a **webcam achada automaticamente** embaixo).
+- **Aviso de atualização**: o app avisa quando sair versão nova.
 - **Extras**: legendas automáticas, barra de progresso e etiqueta no topo.
 - **Link do YouTube**: baixa vídeos e lives encerradas para cortar.
 

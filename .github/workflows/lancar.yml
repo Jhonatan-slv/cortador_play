@@ -27,7 +27,7 @@ jobs:
           --add-data "icone.ico;." --add-data "personagem;personagem"
           --collect-all customtkinter --collect-all imageio_ffmpeg --collect-all faster_whisper
           --collect-all ctranslate2 --collect-all av --collect-all onnxruntime --collect-all tokenizers
-          --collect-all yt_dlp app_cortador.py
+          --collect-all yt_dlp --collect-data cv2 app_cortador.py
       - name: Copiar pasta do personagem
         run: xcopy /E /I /Y personagem "dist\CortadorPlay\personagem"
         shell: cmd

@@ -48,8 +48,12 @@ class App(ctk.CTk):
         self.ocupado = False
         self.cancelar = False
         self.legendador = None
+        self.cam_box = None
+        self.cam_video = None
+        self.cam_buscando = False
         self.tmpdir = tempfile.mkdtemp(prefix="cortador_")
         self._montar()
+        self.after(1500, self.checar_atualizacao)
 
     # ------------------------------------------------------------ interface
     def _card(self, pai, titulo):
@@ -68,7 +72,7 @@ class App(ctk.CTk):
         topo.pack(fill="x", padx=16, pady=(12, 0))
         ctk.CTkLabel(topo, text="✂  CORTADOR", font=ctk.CTkFont(size=28, weight="bold"), text_color="white").pack(side="left")
         ctk.CTkLabel(topo, text=" PLAY", font=ctk.CTkFont(size=28, weight="bold"), text_color=PINK).pack(side="left")
-        ctk.CTkLabel(topo, text="Shorts • TikTok • Reels  (1080x1920)", text_color="#b9a8e8").pack(side="right")
+        ctk.CTkLabel(topo, text=f"Shorts • TikTok • Reels  (1080x1920)   v{cc.VERSAO}", text_color="#b9a8e8").pack(side="right")
 
         corpo = ctk.CTkFrame(self, fg_color="transparent")
         corpo.pack(fill="both", expand=True, padx=4, pady=4)
@@ -135,9 +139,9 @@ class App(ctk.CTk):
         l = ctk.CTkFrame(self.box_div, fg_color="transparent")
         l.pack(anchor="w", padx=10, pady=(8, 2))
         ctk.CTkLabel(l, text="Embaixo:").pack(side="left")
-        self.baixo = ctk.CTkSegmentedButton(l, values=["Personagem animado", "Canto do vídeo"], command=lambda _=None: self.mudou_layout(),
+        self.baixo = ctk.CTkSegmentedButton(l, values=["Câmera automática", "Canto do vídeo", "Personagem"], command=lambda _=None: self.mudou_layout(),
                                             selected_color=CYAN, selected_hover_color="#00b5c9")
-        self.baixo.set("Personagem animado")
+        self.baixo.set("Câmera automática")
         self.baixo.pack(side="left", padx=8)
         self.box_canto = ctk.CTkFrame(self.box_div, fg_color="transparent")
         l = ctk.CTkFrame(self.box_canto, fg_color="transparent")
@@ -241,7 +245,8 @@ class App(ctk.CTk):
 
     def opcoes(self):
         return {"layout": self.layout.get(), "zoom": self.zoom.get() / 100, "barra": self.barra_on.get(),
-                "fonte_baixo": "personagem" if self.baixo.get() == "Personagem animado" else "canto",
+                "fonte_baixo": {"Câmera automática": "camera", "Canto do vídeo": "canto"}.get(self.baixo.get(), "personagem"),
+                "cam_box": self.cam_box if self.cam_video == self.video else None,
                 "canto": self.canto.get(), "canto_tam": self.ctam.get() / 100}
 
     def mudou_modo(self, _=None):
@@ -256,19 +261,80 @@ class App(ctk.CTk):
     def mudou_layout(self, prev=True):
         if self.layout.get() == "dividida":
             self.box_div.pack(fill="x", padx=14, pady=(4, 2), before=self.lin_zoom)
-            if self.baixo.get() == "Canto do vídeo":
+            modo = self.baixo.get()
+            if modo == "Canto do vídeo":
                 self.box_canto.pack(anchor="w", padx=10, pady=2, before=self.lb_div)
-                self.lb_div.configure(text="Recorta o canto onde está a sua câmera/personagem e mostra grande embaixo.")
+                self.lb_div.configure(text="Recorta o canto escolhido do vídeo e mostra inteiro embaixo.")
             else:
                 self.box_canto.pack_forget()
-                pp = cc.pasta_personagem()
-                self.lb_div.configure(text="Seu personagem abre a boca com o som do vídeo e pisca sozinho. "
-                                           "Pra trocar as imagens, edite a pasta 'personagem'." if pp else
-                                      "Pasta 'personagem' não encontrada — use 'Canto do vídeo'.")
+                if modo == "Câmera automática":
+                    self.buscar_camera()
+                else:
+                    pp = cc.pasta_personagem()
+                    self.lb_div.configure(text="Mostra o personagem da pasta 'personagem': abre a boca com o som e pisca sozinho."
+                                          if pp else "Pasta 'personagem' não encontrada — use outra opção.")
         else:
             self.box_div.pack_forget()
         if prev:
             self.previa()
+
+    def _texto_camera(self):
+        if not self.video:
+            return "Em cima o vídeo inteiro; embaixo a webcam que aparecer no vídeo (achada sozinha)."
+        if self.cam_buscando:
+            return "🔎 Procurando a webcam no vídeo..."
+        if self.cam_video == self.video and self.cam_box:
+            return "✅ Webcam encontrada! Ela vai aparecer inteira embaixo."
+        if self.cam_video == self.video:
+            return "⚠ Não achei uma webcam neste vídeo. Use 'Canto do vídeo' e escolha onde ela está."
+        return "Em cima o vídeo inteiro; embaixo a webcam que aparecer no vídeo."
+
+    def buscar_camera(self, depois=None):
+        """Procura a webcam no vídeo (uma vez por vídeo)."""
+        self.lb_div.configure(text=self._texto_camera())
+        if not self.video or self.cam_buscando:
+            return
+        if self.cam_video == self.video:
+            if depois:
+                depois()
+            return
+        self.cam_buscando = True
+        self.lb_div.configure(text=self._texto_camera())
+        video, total = self.video, self.total
+        pi, pf = self._num(self.pini, 8), self._num(self.pfim, 20)
+
+        def job():
+            box = None
+            try:
+                box = cc.detectar_camera(video, total, pi, pf)
+            except Exception:
+                traceback.print_exc()
+            def fim():
+                self.cam_buscando = False
+                if video == self.video:
+                    self.cam_box, self.cam_video = box, video
+                self.lb_div.configure(text=self._texto_camera())
+                self.previa()
+                if depois:
+                    depois()
+            self.after(0, fim)
+        threading.Thread(target=job, daemon=True).start()
+
+    def checar_atualizacao(self):
+        def job():
+            try:
+                r = cc.checar_atualizacao()
+            except Exception:
+                return
+            if r:
+                nova, link = r
+                def perguntar():
+                    if messagebox.askyesno("Cortador Play", f"Tem uma versão nova do Cortador Play: v{nova}\n"
+                                                            f"(você está na v{cc.VERSAO}).\n\nQuer baixar agora?"):
+                        import webbrowser
+                        webbrowser.open(link)
+                self.after(0, perguntar)
+        threading.Thread(target=job, daemon=True).start()
 
     def escolher(self):
         p = filedialog.askopenfilename(title="Escolha o vídeo", filetypes=[("Vídeos", "*.mp4 *.mov *.mkv *.avi *.webm"), ("Todos", "*.*")])
@@ -319,9 +385,12 @@ class App(ctk.CTk):
             messagebox.showerror("Cortador Play", str(e))
             return
         self.video = p
+        self.cam_box, self.cam_video = None, None
         self.lb_video.configure(text=f"{os.path.basename(p)}\nDuração: {cc.fmt(self.total)}")
         self.lb_saida.configure(text=self._pasta_saida())
         self.limpar_lista()
+        if self.layout.get() == "dividida" and self.baixo.get() == "Câmera automática":
+            self.buscar_camera()
         self.previa()
 
     def escolher_saida(self):
@@ -442,6 +511,10 @@ class App(ctk.CTk):
 
     # ------------------------------------------------------------ cortar
     def cortar(self):
+        if (self.video and self.layout.get() == "dividida" and self.baixo.get() == "Câmera automática"
+                and self.cam_video != self.video):
+            self.buscar_camera(depois=self.cortar)
+            return
         if not self.video:
             messagebox.showinfo("Cortador Play", "Escolha um vídeo primeiro.")
             return

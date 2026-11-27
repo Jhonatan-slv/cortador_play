@@ -268,13 +268,25 @@ def montar(entrada, inicio, fim, saida, op, tmp, previa=False, enc="libx264"):
         y_leg = 1350
     elif lay == "dividida":
         HT = H // 2
-        hh = int(HT * z) // 2 * 2
+        ww = int(W * z) // 2 * 2
         pp = pasta_personagem()
-        usa_personagem = op.get("fonte_baixo") == "personagem" and pp
-        if usa_personagem:
-            fc.append(f"[0:v]scale=-2:{hh},crop={W}:{HT}[topo]")
-        else:
-            fc.append(f"[0:v]split=2[g0][g1];[g0]scale=-2:{hh},crop={W}:{HT}[topo]")
+        fonte = op.get("fonte_baixo", "camera")
+        usa_personagem = fonte == "personagem" and pp
+        cam = op.get("cam_box") if fonte == "camera" else None
+        if fonte == "camera" and not cam:
+            fonte = "canto"
+        # em cima: o vídeo inteiro (com fundo desfocado preenchendo o resto)
+        sp = "split=2[t0][t1]" if usa_personagem else "split=3[t0][t1][g1]"
+        fc.append(f"[0:v]{sp};"
+                  f"[t0]scale={W}:{HT}:force_original_aspect_ratio=increase,crop={W}:{HT},boxblur=20:2,eq=brightness=-0.12[tb];"
+                  f"[t1]scale={ww}:-2,crop='min(iw,{W})':'min(ih,{HT})'[tf];[tb][tf]overlay=(W-w)/2:(H-h)/2[topo]")
+
+        def caber(rotulo_in, rotulo_out):
+            # mostra a região inteira, sem cortar, com o mesmo fundo desfocado atrás
+            return (f"[{rotulo_in}]split=2[{rotulo_out}a][{rotulo_out}b];"
+                    f"[{rotulo_out}a]scale={W}:{HT}:force_original_aspect_ratio=increase,crop={W}:{HT},boxblur=20:2,eq=brightness=-0.12[{rotulo_out}c];"
+                    f"[{rotulo_out}b]scale={W}:{HT}:force_original_aspect_ratio=decrease[{rotulo_out}d];"
+                    f"[{rotulo_out}c][{rotulo_out}d]overlay=(W-w)/2:(H-h)/2[{rotulo_out}]")
         if usa_personagem:
             arq = {k: os.path.join(pp, f"{k}.png") for k in ("fechada", "aberta", "piscando")}
             for k in ("fechada", "aberta", "piscando"):
@@ -287,11 +299,15 @@ def montar(entrada, inicio, fim, saida, op, tmp, previa=False, enc="libx264"):
             prep = f"scale={W}:-2,crop={W}:{HT}"
             fc.append(f"[{i_f}:v]{prep}[pf];[{i_a}:v]{prep}[pa];[{i_p}:v]{prep}[pp]")
             fc.append(f"[pf][pa]overlay=0:0:enable='{_enable(boca)}'[pb];[pb][pp]overlay=0:0:enable='{_enable(piscas)}'[baixo]")
+        elif fonte == "camera":
+            fx, fy, fw, fh = cam
+            fc.append(f"[g1]crop=w='iw*{fw:.4f}':h='ih*{fh:.4f}':x='iw*{fx:.4f}':y='ih*{fy:.4f}'[cam]")
+            fc.append(caber("cam", "baixo"))
         else:
             cx, cy = CANTOS.get(op.get("canto", "Superior direito"), CANTOS["Superior direito"])
-            s = op.get("canto_tam", 0.30)
-            fc.append(f"[g1]crop=w='ih*{s}*{W / HT:.4f}':h='ih*{s}':x='{cx}':y='{cy}',"
-                      f"scale={W}:{HT}:force_original_aspect_ratio=increase,crop={W}:{HT}[baixo]")
+            s_ = op.get("canto_tam", 0.30)
+            fc.append(f"[g1]crop=w='ih*{s_}*{W / HT:.4f}':h='ih*{s_}':x='{cx}':y='{cy}'[cam]")
+            fc.append(caber("cam", "baixo"))
         fc.append(f"[topo][baixo]vstack,drawbox=x=0:y={HT - 5}:w={W}:h=10:color=0xFF3CC8@1:t=fill[v]")
         y_leg = HT
     else:
@@ -420,3 +436,113 @@ def baixar(url, pasta, progresso=None, parar=None):
         if os.path.exists(base + ext):
             return base + ext
     return caminho
+
+
+# ---------------------------------------------------------------- achar a webcam no vídeo
+def _quadro_cinza(path, t, largura=640):
+    import cv2
+    r = _run([FF, "-v", "error", "-ss", f"{t:.2f}", "-i", path, "-frames:v", "1", "-vf", f"scale={largura}:-2",
+              "-f", "image2pipe", "-vcodec", "png", "-"], capture_output=True)
+    if not r.stdout:
+        return None
+    im = cv2.imdecode(np.frombuffer(r.stdout, np.uint8), cv2.IMREAD_GRAYSCALE)
+    return im
+
+
+def detectar_camera(path, total, pular_ini=0, pular_fim=0, n=28, progresso=None):
+    """Acha onde fica a webcam (rosto que aparece sempre no mesmo lugar) e a moldura dela.
+    Retorna (x, y, w, h) em frações do quadro, ou None."""
+    import cv2
+    casc = cv2.CascadeClassifier(os.path.join(cv2.data.haarcascades, "haarcascade_frontalface_default.xml"))
+    a, b = pular_ini + 1, max(pular_ini + 2, total - pular_fim - 1)
+    quadros, faces = [], []
+    for k, t in enumerate(np.linspace(a, b, n)):
+        g = _quadro_cinza(path, t)
+        if g is None:
+            continue
+        quadros.append(g)
+        vistos = []
+        for img in (g, cv2.equalizeHist(g)):
+            for (x, y, w, h) in casc.detectMultiScale(img, 1.1, 4, minSize=(22, 22)):
+                c = (x + w / 2, y + h / 2)
+                if all(abs(c[0] - v[0]) > w * 0.5 or abs(c[1] - v[1]) > w * 0.5 for v in vistos):
+                    vistos.append(c)
+                    faces.append((len(quadros) - 1, c[0], c[1], w))
+        if progresso:
+            progresso((k + 1) / n)
+    if not quadros:
+        return None
+    H0, W0 = quadros[0].shape
+    # agrupa rostos pela posição; a webcam é o rosto que aparece no mesmo lugar em muitos quadros
+    grupos = []
+    for f, cx, cy, w in faces:
+        for gr in grupos:
+            if abs(gr["cx"] - cx) < 0.6 * gr["w"] and abs(gr["cy"] - cy) < 0.6 * gr["w"]:
+                gr["pts"].append((f, cx, cy, w))
+                pts = np.array(gr["pts"])[:, 1:]
+                gr["cx"], gr["cy"], gr["w"] = np.median(pts, 0)
+                break
+        else:
+            grupos.append({"cx": cx, "cy": cy, "w": w, "pts": [(f, cx, cy, w)]})
+    if not grupos:
+        return None
+    # bordas que ficam paradas o vídeo todo = moldura da webcam
+    E = np.mean([cv2.Canny(q, 60, 160) / 255.0 for q in quadros], 0)
+
+    def caixa(cx, cy, fw):
+        def borda(passos, linha):
+            for p in passos:
+                if linha(p) > 0.45:
+                    return p
+            return None
+        y1, y2 = int(max(0, cy - fw)), int(min(H0, cy + fw))
+        x1, x2 = int(max(0, cx - fw)), int(min(W0, cx + fw))
+        col = lambda x: E[y1:y2, x].mean() if 0 <= x < W0 and y2 > y1 else 0
+        lin = lambda y: E[y, x1:x2].mean() if 0 <= y < H0 and x2 > x1 else 0
+        lados = [borda(range(int(cx - fw * 0.55), -1, -1), col), borda(range(int(cx + fw * 0.55), W0), col),
+                 borda(range(int(cy - fw * 0.7), -1, -1), lin), borda(range(int(cy + fw * 0.7), H0), lin)]
+        achou = sum(v is not None for v in lados)
+        esq, dir_, cima, baixo = lados
+        # lado sem moldura: vai até a beira do quadro se estiver perto, senão estima pelo tamanho do rosto
+        esq = esq if esq is not None else (0 if cx - fw * 2.2 < 0 else cx - fw * 1.9)
+        dir_ = dir_ if dir_ is not None else (W0 if cx + fw * 2.2 > W0 else cx + fw * 1.9)
+        cima = cima if cima is not None else (0 if cy - fw * 1.7 < 0 else cy - fw * 1.4)
+        baixo = baixo if baixo is not None else (H0 if cy + fw * 2.3 > H0 else cy + fw * 2.0)
+        return [max(0, esq), max(0, cima), min(W0, dir_), min(H0, baixo)], achou
+
+    melhor, melhor_nota = None, -1
+    for gr in grupos:
+        nq = len({p[0] for p in gr["pts"]})
+        box, achou = caixa(gr["cx"], gr["cy"], gr["w"])
+        if not (nq >= max(3, int(0.2 * len(quadros))) or (achou >= 3 and nq >= 1)):
+            continue
+        nota = nq + 4 * achou
+        if nota > melhor_nota:
+            melhor, melhor_nota = (box, gr), nota
+    if not melhor:
+        return None
+    (esq, cima, dir_, baixo), gr = melhor
+    fw = gr["w"]
+    if dir_ - esq < fw * 1.4 or baixo - cima < fw * 1.4:
+        return None
+    return (esq / W0, cima / H0, (dir_ - esq) / W0, (baixo - cima) / H0)
+
+
+# ---------------------------------------------------------------- atualização
+VERSAO = "1.1"
+REPO = "Jhonatan-slv/cortador_play"
+
+
+def checar_atualizacao():
+    """Retorna (versao_nova, link) se tiver versão mais nova no GitHub; senão None."""
+    import json
+    import urllib.request
+    req = urllib.request.Request(f"https://api.github.com/repos/{REPO}/releases/latest",
+                                 headers={"User-Agent": "CortadorPlay", "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(req, timeout=6) as r:
+        d = json.load(r)
+    tag = d.get("tag_name", "").lstrip("vV")
+    num = lambda v: tuple(int(x) for x in re.findall(r"\d+", v)[:3])
+    if tag and num(tag) > num(VERSAO):
+        return tag, d.get("html_url") or f"https://github.com/{REPO}/releases/latest"
+    return None
