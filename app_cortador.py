@@ -1,17 +1,42 @@
 """Cortador Play — transforma vídeos editados em cortes verticais para Shorts, TikTok e Reels."""
+import json
 import os
+import subprocess
 import sys
+import time
+import tkinter as tk
 import tempfile
 import threading
 import traceback
 from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
-from PIL import Image
+from PIL import Image, ImageTk
 
 import cortes_core as cc
 
 PINK, CYAN, YEL = "#ff3cc8", "#00e6ff", "#ffd21e"
+PW, PH = 252, 448  # tamanho da prévia/player (9:16)
+CONFIG = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "CortadorPlay", "config.json")
+
+
+def ler_config():
+    try:
+        with open(CONFIG, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def salvar_config(**kw):
+    c = ler_config()
+    c.update(kw)
+    try:
+        os.makedirs(os.path.dirname(CONFIG), exist_ok=True)
+        with open(CONFIG, "w", encoding="utf-8") as f:
+            json.dump(c, f, ensure_ascii=False, indent=1)
+    except Exception:
+        pass
 BG, CARD = "#120a24", "#1d1238"
 
 ctk.set_appearance_mode("dark")
@@ -43,7 +68,10 @@ class App(ctk.CTk):
             self.after(300, por_icone)  # o customtkinter troca o ícone logo depois de abrir
         self.video = None
         self.total = 0
-        self.saida = None
+        cfg = ler_config()
+        self.saida = cfg.get("saida") if cfg.get("saida") and os.path.isdir(cfg.get("saida")) else None
+        self.tocando = None       # dados do player
+        self._img_tk = None
         self.segs, self.checks = [], []
         self.ocupado = False
         self.cancelar = False
@@ -51,6 +79,7 @@ class App(ctk.CTk):
         self.cam_box = None
         self.cam_video = None
         self.cam_buscando = False
+        self._cam_depois = []
         self.tmpdir = tempfile.mkdtemp(prefix="cortador_")
         self._montar()
         self.after(1500, self.checar_atualizacao)
@@ -93,7 +122,8 @@ class App(ctk.CTk):
         self.lb_video = ctk.CTkLabel(c, text="Nenhum vídeo escolhido", text_color="#cfc3f5", wraplength=430, justify="left")
         self.lb_video.pack(anchor="w", padx=14, pady=(6, 4))
         ctk.CTkButton(c, text="📁  Pasta dos cortes", fg_color="#3a2a6a", hover_color="#4b3a85", command=self.escolher_saida).pack(anchor="w", padx=14)
-        self.lb_saida = ctk.CTkLabel(c, text="(automático: pasta 'Cortes' ao lado do vídeo)", text_color="#9d8fc7", wraplength=430, justify="left")
+        self.lb_saida = ctk.CTkLabel(c, text=self.saida or "(escolha onde salvar — fica guardado para as próximas vezes)",
+                                     text_color="#9d8fc7", wraplength=430, justify="left")
         self.lb_saida.pack(anchor="w", padx=14, pady=(4, 12))
 
         # 2. modo
@@ -203,8 +233,30 @@ class App(ctk.CTk):
                       command=lambda: [v.set(True) for v in self.checks]).pack(side="right", padx=4)
         meio = ctk.CTkFrame(caixa, fg_color="transparent")
         meio.pack(fill="both", expand=True, padx=8)
-        self.prev = ctk.CTkLabel(meio, text="Prévia", width=200, height=356, fg_color="#0b0618", corner_radius=10)
-        self.prev.pack(side="left", padx=6, pady=6, anchor="n")
+        col = ctk.CTkFrame(meio, fg_color="transparent")
+        col.pack(side="left", padx=6, pady=6, anchor="n")
+        quadro = tk.Frame(col, width=PW, height=PH, bg="#0b0618")
+        quadro.pack()
+        quadro.pack_propagate(False)
+        self.prev = tk.Label(quadro, text="Prévia", fg="white", bg="#0b0618", font=("Segoe UI", 11))
+        self.prev.pack(fill="both", expand=True)
+        self.ctrl = ctk.CTkFrame(col, fg_color="#0b0618", corner_radius=10, width=PW)
+        l = ctk.CTkFrame(self.ctrl, fg_color="transparent")
+        l.pack(fill="x", padx=6, pady=(6, 2))
+        self.bt_play = ctk.CTkButton(l, text="⏸", width=36, fg_color=PINK, hover_color="#c42a99", command=self.play_pause)
+        self.bt_play.pack(side="left")
+        self.lb_tempo = ctk.CTkLabel(l, text="00:00 / 00:00", text_color="#cfc3f5")
+        self.lb_tempo.pack(side="left", padx=8)
+        ctk.CTkButton(l, text="✕", width=30, fg_color="transparent", hover_color="#3a2a6a", command=self.fechar_player).pack(side="right")
+        self.sl_tempo = ctk.CTkSlider(self.ctrl, from_=0, to=1, width=PW - 20, progress_color=PINK, button_color=PINK,
+                                      command=self._arrastando)
+        self.sl_tempo.bind("<ButtonRelease-1>", self._soltou_tempo)
+        self.sl_tempo.pack(padx=6, pady=2)
+        self.bt_salvar1 = ctk.CTkButton(self.ctrl, text="💾  Salvar este corte", fg_color=CYAN, hover_color="#00b5c9",
+                                        text_color="#120a24", command=self.salvar_este)
+        self.bt_salvar1.pack(fill="x", padx=6, pady=(4, 8))
+        self._arrastando_tempo = False
+        self.after(40, self._loop_player)
         self.lista = ctk.CTkScrollableFrame(meio, fg_color="#0b0618", corner_radius=10)
         self.lista.pack(side="left", fill="both", expand=True, padx=6, pady=6)
         ctk.CTkLabel(self.lista, text="Escolha o vídeo e clique em 'Gerar lista'.", text_color="#9d8fc7").pack(pady=20)
@@ -292,7 +344,11 @@ class App(ctk.CTk):
     def buscar_camera(self, depois=None):
         """Procura a webcam no vídeo (uma vez por vídeo)."""
         self.lb_div.configure(text=self._texto_camera())
-        if not self.video or self.cam_buscando:
+        if not self.video:
+            return
+        if self.cam_buscando:
+            if depois:
+                self._cam_depois.append(depois)
             return
         if self.cam_video == self.video:
             if depois:
@@ -315,8 +371,9 @@ class App(ctk.CTk):
                     self.cam_box, self.cam_video = box, video
                 self.lb_div.configure(text=self._texto_camera())
                 self.previa()
-                if depois:
-                    depois()
+                pend, self._cam_depois = self._cam_depois, []
+                for f in ([depois] if depois else []) + pend:
+                    f()
             self.after(0, fim)
         threading.Thread(target=job, daemon=True).start()
 
@@ -348,7 +405,7 @@ class App(ctk.CTk):
             return
         if self.ocupado:
             return
-        pasta = os.path.join(os.path.expanduser("~"), "Videos", "Cortador Play")
+        pasta = os.path.join(self.saida, "Vídeos baixados") if self.saida else os.path.join(os.path.expanduser("~"), "Videos", "Cortador Play")
         self.cancelar = False
         self._travar(True)
         self.bt_baixar.configure(state="disabled")
@@ -394,10 +451,20 @@ class App(ctk.CTk):
         self.previa()
 
     def escolher_saida(self):
-        p = filedialog.askdirectory(title="Onde salvar os cortes")
+        p = filedialog.askdirectory(title="Onde salvar os cortes", initialdir=self.saida or os.path.expanduser("~"))
         if p:
             self.saida = p
+            salvar_config(saida=p)
             self.lb_saida.configure(text=p)
+            return True
+        return False
+
+    def _garantir_pasta(self):
+        """Se a pessoa ainda não escolheu a pasta, pergunta uma vez (e guarda)."""
+        if self.saida and os.path.isdir(self.saida):
+            return True
+        messagebox.showinfo("Cortador Play", "Escolha a pasta onde os cortes vão ser salvos.\n(O programa guarda e não pergunta mais.)")
+        return self.escolher_saida()
 
     def _pasta_saida(self):
         if self.saida:
@@ -424,27 +491,170 @@ class App(ctk.CTk):
             if cc.miniatura(self.video, t, op, out):
                 im = Image.open(out)
                 im.load()
-                self.after(0, lambda: self.prev.configure(image=ctk.CTkImage(im, size=(200, 356)), text=""))
+                im = im.resize((PW, PH), Image.BILINEAR)
+                def mostrar():
+                    if self.tocando:
+                        return
+                    self._img_tk = ImageTk.PhotoImage(im)
+                    self.prev.configure(image=self._img_tk, text="")
+                self.after(0, mostrar)
         threading.Thread(target=job, daemon=True).start()
 
     def assistir(self, s, bt):
-        """Gera uma versão rápida do trecho e abre no player do Windows."""
+        """Gera uma versão rápida do trecho e toca aqui dentro do programa."""
         if not self.video:
+            return
+        if (self.layout.get() == "dividida" and self.baixo.get() == "Câmera automática"
+                and self.cam_video != self.video):
+            bt.configure(state="disabled", text="…")
+            self.buscar_camera(depois=lambda: self.assistir(s, bt))
             return
         op = self.opcoes()
         bt.configure(state="disabled", text="…")
+        self.fechar_player()
+        self.prev.configure(image="", text="Preparando a prévia...")
 
         def job():
-            out = os.path.join(self.tmpdir, f"assistir_{int(s['inicio'])}.mp4")
+            out = os.path.join(self.tmpdir, f"assistir_{int(s['inicio'])}_{int(time.time())}.mp4")
             try:
                 cc.cortar(self.video, s["inicio"], s["fim"], out, op, previa=True)
-                if sys.platform == "win32":
-                    os.startfile(out)
+                self.after(0, lambda: self.abrir_player(out, s))
             except Exception as e:
                 self.after(0, lambda: messagebox.showerror("Cortador Play", f"Não consegui gerar a prévia:\n{e}"))
             finally:
                 self.after(0, lambda: bt.configure(state="normal", text="▶"))
         threading.Thread(target=job, daemon=True).start()
+
+    # ------------------------------------------------------------ player
+    def abrir_player(self, arq, seg):
+        dur = seg["fim"] - seg["inicio"]
+        self.tocando = {"arq": arq, "seg": seg, "dur": dur, "pos": 0.0, "rodando": False,
+                        "proc": None, "t0": 0.0, "ini": 0.0, "frame": None, "gen": 0}
+        self.sl_tempo.configure(to=max(0.1, dur))
+        self.ctrl.pack(fill="x", pady=(6, 0))
+        self._tocar(0.0)
+
+    def _parar_midia(self):
+        t = self.tocando
+        if not t:
+            return
+        t["gen"] += 1
+        p = t.get("proc")
+        if p and p.poll() is None:
+            p.kill()
+        t["proc"] = None
+        if sys.platform == "win32":
+            try:
+                import winsound
+                winsound.PlaySound(None, 0)
+            except Exception:
+                pass
+
+    def _tocar(self, pos):
+        t = self.tocando
+        if not t:
+            return
+        self._parar_midia()
+        pos = max(0.0, min(pos, t["dur"] - 0.05))
+        gen = t["gen"]
+        # som (Windows): extrai o áudio a partir da posição e toca
+        if sys.platform == "win32":
+            try:
+                import winsound
+                wav = os.path.join(self.tmpdir, f"som_{gen}.wav")
+                subprocess.run([cc.FF, "-y", "-v", "error", "-ss", f"{pos:.2f}", "-i", t["arq"], "-vn", "-ac", "2",
+                                "-ar", "44100", wav], creationflags=cc.NO_WINDOW)
+                if os.path.exists(wav):
+                    winsound.PlaySound(wav, winsound.SND_FILENAME | winsound.SND_ASYNC)
+            except Exception:
+                pass
+        p = subprocess.Popen([cc.FF, "-v", "error", "-ss", f"{pos:.2f}", "-i", t["arq"], "-an",
+                              "-vf", f"scale={PW}:{PH},fps=30", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=cc.NO_WINDOW)
+        t.update(proc=p, ini=pos, pos=pos, t0=time.time(), rodando=True)
+        self.bt_play.configure(text="⏸")
+
+        def leitor():
+            n = PW * PH * 3
+            i = 0
+            while self.tocando is t and t["gen"] == gen:
+                buf = p.stdout.read(n)
+                if len(buf) < n:
+                    break
+                alvo = t["t0"] + i / 30
+                espera = alvo - time.time()
+                if espera > 0:
+                    time.sleep(espera)
+                elif espera < -0.1:   # atrasado: pula o quadro
+                    i += 1
+                    continue
+                if self.tocando is t and t["gen"] == gen:
+                    t["frame"] = buf
+                i += 1
+            if self.tocando is t and t["gen"] == gen:
+                t["rodando"] = False
+                t["fim"] = True
+        threading.Thread(target=leitor, daemon=True).start()
+
+    def _loop_player(self):
+        t = self.tocando
+        if t:
+            if t.get("frame"):
+                buf, t["frame"] = t["frame"], None
+                self._img_tk = ImageTk.PhotoImage(Image.frombytes("RGB", (PW, PH), buf))
+                self.prev.configure(image=self._img_tk, text="")
+            if t["rodando"]:
+                t["pos"] = min(t["dur"], t["ini"] + time.time() - t["t0"])
+            if t.pop("fim", False):
+                t["pos"] = t["dur"]
+                self.bt_play.configure(text="▶")
+            if not self._arrastando_tempo:
+                self.sl_tempo.set(t["pos"])
+            self.lb_tempo.configure(text=f"{cc.fmt(t['pos'])} / {cc.fmt(t['dur'])}")
+        self.after(30, self._loop_player)
+
+    def play_pause(self):
+        t = self.tocando
+        if not t:
+            return
+        if t["rodando"]:
+            self._parar_midia()
+            t["rodando"] = False
+            self.bt_play.configure(text="▶")
+        else:
+            self._tocar(0.0 if t["pos"] >= t["dur"] - 0.1 else t["pos"])
+
+    def _arrastando(self, v):
+        self._arrastando_tempo = True
+        if self.tocando:
+            self.lb_tempo.configure(text=f"{cc.fmt(v)} / {cc.fmt(self.tocando['dur'])}")
+
+    def _soltou_tempo(self, _e=None):
+        self._arrastando_tempo = False
+        t = self.tocando
+        if t:
+            v = self.sl_tempo.get()
+            if t["rodando"]:
+                self._tocar(v)
+            else:
+                t["pos"] = v
+
+    def fechar_player(self):
+        if self.tocando:
+            self._parar_midia()
+            self.tocando = None
+        self.ctrl.pack_forget()
+        self.previa()
+
+    def salvar_este(self):
+        t = self.tocando
+        if not t or self.ocupado:
+            return
+        seg = t["seg"]
+        i = next((k for k, s_ in enumerate(self.segs, 1) if s_ is seg), 1)
+        for k, (s_, v) in enumerate(zip(self.segs, self.checks)):
+            v.set(s_ is seg)
+        self.cortar(apenas=[(i, seg)])
 
     # ------------------------------------------------------------ lista
     def analisar(self):
@@ -510,10 +720,10 @@ class App(ctk.CTk):
         self.status("Cancelando...")
 
     # ------------------------------------------------------------ cortar
-    def cortar(self):
+    def cortar(self, apenas=None):
         if (self.video and self.layout.get() == "dividida" and self.baixo.get() == "Câmera automática"
                 and self.cam_video != self.video):
-            self.buscar_camera(depois=self.cortar)
+            self.buscar_camera(depois=lambda: self.cortar(apenas))
             return
         if not self.video:
             messagebox.showinfo("Cortador Play", "Escolha um vídeo primeiro.")
@@ -522,9 +732,11 @@ class App(ctk.CTk):
             self.analisar()
             messagebox.showinfo("Cortador Play", "Gerei a lista de cortes. Confira e clique em CORTAR de novo.")
             return
-        escolhidos = [(i, s) for i, (s, v) in enumerate(zip(self.segs, self.checks), 1) if v.get()]
+        escolhidos = apenas or [(i, s) for i, (s, v) in enumerate(zip(self.segs, self.checks), 1) if v.get()]
         if not escolhidos:
             messagebox.showinfo("Cortador Play", "Marque pelo menos um corte.")
+            return
+        if not self._garantir_pasta():
             return
         pasta = self._pasta_saida()
         os.makedirs(pasta, exist_ok=True)
@@ -585,4 +797,13 @@ class App(ctk.CTk):
 
 
 if __name__ == "__main__":
-    App().mainloop()
+    app = App()
+
+    def sair():
+        try:
+            app.fechar_player()
+        except Exception:
+            pass
+        app.destroy()
+    app.protocol("WM_DELETE_WINDOW", sair)
+    app.mainloop()
