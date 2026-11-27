@@ -1,0 +1,14 @@
+CORTADOR PLAY - cortes verticais para Shorts, TikTok e Reels
+
+USAR NO SEU PC
+1. Dois cliques em INSTALAR.bat (instala tudo e cria o atalho na Area de Trabalho).
+2. Abra pelo atalho "Cortador Play".
+
+GERAR O APLICATIVO PARA COMPARTILHAR (.exe / instalador)
+1. (Opcional, para ter o instalador) Instale o Inno Setup 6, gratis: https://jrsoftware.org/isdl.php
+2. Dois cliques em GERAR_EXE.bat.
+3. O instalador sai em: Instalador\Instalar_CortadorPlay.exe
+
+TROCAR O PERSONAGEM (tela dividida)
+Na pasta "personagem" tem 3 imagens: fechada.png, aberta.png e piscando.png.
+Troque por outras do mesmo tamanho (quadradas) com os mesmos nomes.

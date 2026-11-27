@@ -1,0 +1,6 @@
+customtkinter>=5.2
+numpy
+pillow
+imageio-ffmpeg>=0.5
+faster-whisper>=1.0
+yt-dlp

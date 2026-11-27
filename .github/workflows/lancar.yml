@@ -1,0 +1,53 @@
+name: Gerar instalador do Cortador Play
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Instalar dependencias
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+      - name: Montar o .exe
+        run: >
+          pyinstaller --noconfirm --clean --windowed --name CortadorPlay --icon icone.ico
+          --add-data "icone.ico;." --add-data "personagem;personagem"
+          --collect-all customtkinter --collect-all imageio_ffmpeg --collect-all faster_whisper
+          --collect-all ctranslate2 --collect-all av --collect-all onnxruntime --collect-all tokenizers
+          --collect-all yt_dlp app_cortador.py
+      - name: Copiar pasta do personagem
+        run: xcopy /E /I /Y personagem "dist\CortadorPlay\personagem"
+        shell: cmd
+      - name: Criar instalador (Inno Setup)
+        run: |
+          choco install innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Q instalador.iss
+      - name: Publicar na pagina de downloads (Releases)
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: Instalador/Instalar_CortadorPlay.exe
+          body: |
+            ## Cortador Play
+            Cortes verticais (1080x1920) para Shorts, TikTok e Reels.
+
+            **Como instalar:** baixe o `Instalar_CortadorPlay.exe` abaixo e abra.
+            Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações → Executar assim mesmo** (o app não tem assinatura digital paga).
+      - name: Guardar instalador (teste manual)
+        if: ${{ !startsWith(github.ref, 'refs/tags/') }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: Instalar_CortadorPlay
+          path: Instalador/Instalar_CortadorPlay.exe

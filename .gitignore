@@ -1,0 +1,6 @@
+__pycache__/
+build/
+dist/
+Instalador/
+*.spec
+cortador_log.txt
