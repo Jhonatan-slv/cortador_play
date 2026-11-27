@@ -71,6 +71,7 @@ class App(ctk.CTk):
         cfg = ler_config()
         self.saida = cfg.get("saida") if cfg.get("saida") and os.path.isdir(cfg.get("saida")) else None
         self.tocando = None       # dados do player
+        self.preparando = False
         self._img_tk = None
         self.segs, self.checks = [], []
         self.ocupado = False
@@ -411,7 +412,10 @@ class App(ctk.CTk):
         self.bt_baixar.configure(state="disabled")
 
         def prog(p, vel, eta):
-            self.status(f"Baixando... {int(p * 100)}%   {vel}   faltam {eta}", p)
+            pct = int(p * 100)
+            extra = "   ".join(x for x in (vel, f"faltam {eta}" if eta else "") if x)
+            self.status(f"Baixando do YouTube... {pct}%   {extra}", p)
+            self.after(0, lambda: None if self.tocando else self.prev.configure(image="", text=f"Baixando o vídeo...\n\n{pct}%"))
 
         def job():
             try:
@@ -509,6 +513,10 @@ class App(ctk.CTk):
             bt.configure(state="disabled", text="…")
             self.buscar_camera(depois=lambda: self.assistir(s, bt))
             return
+        if self.preparando:
+            self.status("Espere a prévia que já está sendo preparada terminar.")
+            return
+        self.preparando = True
         op = self.opcoes()
         bt.configure(state="disabled", text="…")
         self.fechar_player()
@@ -517,11 +525,18 @@ class App(ctk.CTk):
         def job():
             out = os.path.join(self.tmpdir, f"assistir_{int(s['inicio'])}_{int(time.time())}.mp4")
             try:
-                cc.cortar(self.video, s["inicio"], s["fim"], out, op, previa=True)
+                def prog(f):
+                    pct = int(f * 100)
+                    self.after(0, lambda: (None if self.tocando else self.prev.configure(image="", text=f"Preparando a prévia...\n\n{pct}%"),
+                                           bt.configure(text=f"{pct}%")))
+                    self.status(f"Preparando a prévia... {pct}%", f)
+                cc.cortar(self.video, s["inicio"], s["fim"], out, op, previa=True, progresso=prog)
+                self.status("Prévia pronta! Tocando aqui ao lado.", 0)
                 self.after(0, lambda: self.abrir_player(out, s))
             except Exception as e:
                 self.after(0, lambda: messagebox.showerror("Cortador Play", f"Não consegui gerar a prévia:\n{e}"))
             finally:
+                self.preparando = False
                 self.after(0, lambda: bt.configure(state="normal", text="▶"))
         threading.Thread(target=job, daemon=True).start()
 
@@ -563,14 +578,14 @@ class App(ctk.CTk):
                 import winsound
                 wav = os.path.join(self.tmpdir, f"som_{gen}.wav")
                 subprocess.run([cc.FF, "-y", "-v", "error", "-ss", f"{pos:.2f}", "-i", t["arq"], "-vn", "-ac", "2",
-                                "-ar", "44100", wav], creationflags=cc.NO_WINDOW)
+                                "-ar", "44100", wav], creationflags=cc.LEVE)
                 if os.path.exists(wav):
                     winsound.PlaySound(wav, winsound.SND_FILENAME | winsound.SND_ASYNC)
             except Exception:
                 pass
-        p = subprocess.Popen([cc.FF, "-v", "error", "-ss", f"{pos:.2f}", "-i", t["arq"], "-an",
+        p = subprocess.Popen([cc.FF, "-v", "error", "-threads", "1", "-ss", f"{pos:.2f}", "-i", t["arq"], "-an",
                               "-vf", f"scale={PW}:{PH},fps=30", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
-                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=cc.NO_WINDOW)
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=cc.LEVE)
         t.update(proc=p, ini=pos, pos=pos, t0=time.time(), rodando=True)
         self.bt_play.configure(text="⏸")
 
@@ -770,9 +785,14 @@ class App(ctk.CTk):
                     if legendas:
                         self.status(f"Escrevendo legendas {base_txt}...", k / len(escolhidos))
                         op["palavras"] = self.legendador.palavras(self.video, s["inicio"], s["fim"] - s["inicio"])
-                    self.status(f"Cortando {base_txt}...", (k + 0.3) / len(escolhidos))
                     saida = os.path.join(pasta, f"{prefixo}_{i:02d}.mp4")
-                    if cc.cortar(self.video, s["inicio"], s["fim"], saida, op, parar=lambda: self.cancelar):
+                    tot = len(escolhidos)
+
+                    def prog(f, k=k, base_txt=base_txt):
+                        geral = (k + f) / tot
+                        self.status(f"Salvando corte {base_txt}...  {int(f * 100)}%   (total: {int(geral * 100)}%)", geral)
+                    prog(0)
+                    if cc.cortar(self.video, s["inicio"], s["fim"], saida, op, parar=lambda: self.cancelar, progresso=prog):
                         feitos += 1
                 if self.cancelar:
                     self.status(f"Cancelado. {feitos} corte(s) prontos em: {pasta}", 0)

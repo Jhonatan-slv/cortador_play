@@ -4,12 +4,21 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
 W, H = 1080, 1920
 NO_WINDOW = 0x08000000 if sys.platform == "win32" else 0
+# roda o ffmpeg com prioridade "abaixo do normal" pra não travar o computador
+LEVE = NO_WINDOW | (0x00004000 if sys.platform == "win32" else 0)
+NUCLEOS = os.cpu_count() or 4
+
+
+def threads_ffmpeg(previa=False):
+    n = 2 if previa else max(1, NUCLEOS - 1)
+    return ["-threads", str(n), "-filter_threads", str(n), "-filter_complex_threads", str(n)]
 
 # pastas: recursos dentro do .exe (_MEIPASS) e pasta "de verdade" (ao lado do .exe ou do script)
 RES = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
@@ -35,7 +44,7 @@ FF = ffmpeg_exe()
 
 
 def _run(cmd, **kw):
-    return subprocess.run(cmd, creationflags=NO_WINDOW, **kw)
+    return subprocess.run(cmd, creationflags=LEVE, **kw)
 
 
 def fmt(seg):
@@ -254,11 +263,12 @@ def _args_video(enc, previa=False):
 
 
 def montar(entrada, inicio, fim, saida, op, tmp, previa=False, enc="libx264"):
+    W, H = (540, 960) if previa else (1080, 1920)   # prévia em tamanho menor = bem mais leve
     """Monta o comando ffmpeg. op: layout, zoom, etiqueta, barra, palavras, fonte_baixo, canto, canto_tam."""
     dur = fim - inicio
     z = max(1.0, op.get("zoom", 1.0))
     lay = op.get("layout", "blur")
-    cmd = [FF, "-y", "-v", "error", "-ss", f"{inicio:.3f}", "-i", entrada]
+    cmd = [FF, "-y", "-v", "error", *threads_ffmpeg(previa), "-ss", f"{inicio:.3f}", "-i", entrada]
     n = 1
     fc = []
     y_leg = 1380
@@ -320,7 +330,7 @@ def montar(entrada, inicio, fim, saida, op, tmp, previa=False, enc="libx264"):
         png = os.path.join(tmp, "etq.png")
         etiqueta_png(op["etiqueta"], png)
         cmd += ["-i", png]
-        fc.append(f"[{ult}][{n}:v]overlay=0:0[v_e]")
+        fc.append(f"[{n}:v]scale={W}:{H}[etq];[{ult}][etq]overlay=0:0[v_e]")
         n += 1
         ult = "v_e"
     if op.get("barra"):
@@ -332,22 +342,40 @@ def montar(entrada, inicio, fim, saida, op, tmp, previa=False, enc="libx264"):
         escrever_ass(op["palavras"], os.path.join(tmp, "leg.ass"), y_leg)
         fc.append(f"[{ult}]ass=leg.ass[v_l]")
         ult = "v_l"
-    if previa:
-        fc.append(f"[{ult}]scale=540:-2[v_p]")
-        ult = "v_p"
     cmd += ["-t", f"{dur:.3f}", "-filter_complex", ";".join(fc), "-map", f"[{ult}]", "-map", "0:a?",
             *_args_video(enc, previa), "-pix_fmt", "yuv420p", "-r", "30",
             "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", saida]
     return cmd
 
 
-def cortar(entrada, inicio, fim, saida, op, parar=None, previa=False):
+def cortar(entrada, inicio, fim, saida, op, parar=None, previa=False, progresso=None):
+    """Gera o corte. progresso(fração 0..1) é chamado enquanto o ffmpeg trabalha."""
     global _ENC
     enc = "libx264" if previa else encoder()
     tmp = tempfile.mkdtemp(prefix="corte_")
     destino_tmp = saida + ".tmp.mp4"
     cmd = montar(entrada, inicio, fim, destino_tmp, op, tmp, previa, enc)
-    p = subprocess.Popen(cmd, cwd=tmp, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, creationflags=NO_WINDOW)
+    cmd = cmd[:1] + ["-nostats", "-progress", "pipe:1"] + cmd[1:]
+    dur = max(0.1, fim - inicio)
+    p = subprocess.Popen(cmd, cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=LEVE,
+                         text=True, errors="ignore")
+    erros = []
+
+    def ler_err():
+        for linha in p.stderr:
+            erros.append(linha)
+    threading.Thread(target=ler_err, daemon=True).start()
+
+    def ler_prog():
+        for linha in p.stdout:
+            if linha.startswith("out_time_us=") or linha.startswith("out_time_ms="):
+                try:
+                    t = int(linha.split("=")[1]) / 1e6
+                except ValueError:
+                    continue
+                if progresso and t >= 0:
+                    progresso(min(0.99, t / dur))
+    threading.Thread(target=ler_prog, daemon=True).start()
     while True:
         try:
             p.wait(0.3)
@@ -357,7 +385,7 @@ def cortar(entrada, inicio, fim, saida, op, parar=None, previa=False):
                 p.kill()
                 p.wait()
                 break
-    err = p.stderr.read().decode("utf-8", "ignore") if p.stderr else ""
+    err = "".join(erros)
     if p.returncode != 0:
         if os.path.exists(destino_tmp):
             os.remove(destino_tmp)
@@ -365,9 +393,11 @@ def cortar(entrada, inicio, fim, saida, op, parar=None, previa=False):
             return False
         if not previa and _ENC != "libx264":
             _ENC = "libx264"
-            return cortar(entrada, inicio, fim, saida, op, parar)
+            return cortar(entrada, inicio, fim, saida, op, parar, previa, progresso)
         raise RuntimeError(err.strip()[-700:] or "ffmpeg falhou")
     os.replace(destino_tmp, saida)
+    if progresso:
+        progresso(1.0)
     return True
 
 
@@ -409,7 +439,8 @@ def baixar(url, pasta, progresso=None, parar=None):
         if progresso and d.get("status") == "downloading":
             tot = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
             p = d.get("downloaded_bytes", 0) / tot if tot else 0
-            progresso(p, d.get("_speed_str", "").strip(), d.get("_eta_str", "").strip())
+            limpa = lambda x: re.sub(r"\x1b\[[0-9;]*m", "", x or "").strip()
+            progresso(p, limpa(d.get("_speed_str")), limpa(d.get("_eta_str")))
 
     opts = {
         "format": "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/b",
@@ -529,7 +560,7 @@ def detectar_camera(path, total, pular_ini=0, pular_fim=0, n=28, progresso=None)
 
 
 # ---------------------------------------------------------------- atualização
-VERSAO = "1.2"
+VERSAO = "1.3"
 REPO = "Jhonatan-slv/cortador_play"
 
 
