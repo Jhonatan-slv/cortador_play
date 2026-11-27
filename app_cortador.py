@@ -194,6 +194,14 @@ class App(ctk.CTk):
         self.lb_ctam.pack(side="left")
         self.lb_div = ctk.CTkLabel(self.box_div, text="", text_color="#9d8fc7", wraplength=400, justify="left")
         self.lb_div.pack(anchor="w", padx=10, pady=(0, 8))
+        self.box_pers = ctk.CTkFrame(self.box_div, fg_color="transparent")
+        self.thumb_pers = ctk.CTkLabel(self.box_pers, text="", width=60, height=60)
+        self.thumb_pers.pack(side="left", padx=(0, 8))
+        self.bt_pers = ctk.CTkButton(self.box_pers, text="➕  Adicionar personagem", fg_color=PINK, hover_color="#c42a99",
+                                     command=self.adicionar_personagem)
+        self.bt_pers.pack(side="left")
+        self.bt_pers_rm = ctk.CTkButton(self.box_pers, text="Remover", width=70, fg_color="#5a2030", hover_color="#7a2a40",
+                                        command=self.remover_personagem)
         l = self._linha(c)
         self.lin_zoom = l
         ctk.CTkLabel(l, text="Zoom no jogo:").pack(side="left")
@@ -323,12 +331,56 @@ class App(ctk.CTk):
                 if modo == "Câmera automática":
                     self.buscar_camera()
                 else:
-                    pp = cc.pasta_personagem()
-                    self.lb_div.configure(text="Mostra o personagem da pasta 'personagem': abre a boca com o som e pisca sozinho."
-                                          if pp else "Pasta 'personagem' não encontrada — use outra opção.")
+                    self._atualizar_personagem()
+            if modo != "Personagem":
+                self.box_pers.pack_forget()
         else:
             self.box_div.pack_forget()
         if prev:
+            self.previa()
+
+    def _atualizar_personagem(self):
+        pp = cc.pasta_personagem()
+        self.box_pers.pack(anchor="w", padx=10, pady=(0, 10), after=self.lb_div)
+        if pp:
+            im = Image.open(os.path.join(pp, "fechada.png"))
+            im.load()
+            self.thumb_pers.configure(image=ctk.CTkImage(im, size=(60, 60)))
+            self.thumb_pers.pack(side="left", padx=(0, 8), before=self.bt_pers)
+            self.bt_pers.configure(text="🔄  Trocar personagem")
+            self.bt_pers_rm.pack(side="left", padx=6)
+            self.lb_div.configure(text="Seu personagem aparece embaixo, abre a boca com o som do vídeo e pisca sozinho.")
+        else:
+            self.thumb_pers.pack_forget()
+            self.bt_pers.configure(text="➕  Adicionar personagem")
+            self.bt_pers_rm.pack_forget()
+            self.lb_div.configure(text="Sem webcam no vídeo? Adicione um personagem seu (PNG ou JPG). "
+                                       "Pode ser 1 imagem, ou 3: boca fechada, boca aberta e piscando.")
+
+    def adicionar_personagem(self):
+        tipos = [("Imagens", "*.png *.jpg *.jpeg *.webp"), ("Todos", "*.*")]
+        messagebox.showinfo("Cortador Play", "1 de 3: escolha a imagem do personagem de BOCA FECHADA.")
+        fechada = filedialog.askopenfilename(title="1/3 - Boca fechada", filetypes=tipos)
+        if not fechada:
+            return
+        aberta = piscando = None
+        if messagebox.askyesno("Cortador Play", "2 de 3: você tem uma imagem com a BOCA ABERTA (falando)?\n\n"
+                                                "Se tiver, ele abre a boca quando tiver som no vídeo."):
+            aberta = filedialog.askopenfilename(title="2/3 - Boca aberta", filetypes=tipos) or None
+        if messagebox.askyesno("Cortador Play", "3 de 3: você tem uma imagem PISCANDO (olhos fechados)?"):
+            piscando = filedialog.askopenfilename(title="3/3 - Piscando", filetypes=tipos) or None
+        try:
+            cc.salvar_personagem(fechada, aberta, piscando)
+        except Exception as e:
+            messagebox.showerror("Cortador Play", f"Não consegui usar essa imagem:\n{e}")
+            return
+        self._atualizar_personagem()
+        self.previa()
+
+    def remover_personagem(self):
+        if messagebox.askyesno("Cortador Play", "Remover o personagem?"):
+            cc.remover_personagem()
+            self._atualizar_personagem()
             self.previa()
 
     def _texto_camera(self):
@@ -736,6 +788,9 @@ class App(ctk.CTk):
 
     # ------------------------------------------------------------ cortar
     def cortar(self, apenas=None):
+        if self.layout.get() == "dividida" and self.baixo.get() == "Personagem" and not cc.pasta_personagem():
+            messagebox.showinfo("Cortador Play", "Adicione um personagem primeiro (botão '➕ Adicionar personagem').")
+            return
         if (self.video and self.layout.get() == "dividida" and self.baixo.get() == "Câmera automática"
                 and self.cam_video != self.video):
             self.buscar_camera(depois=lambda: self.cortar(apenas))

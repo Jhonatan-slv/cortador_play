@@ -25,11 +25,29 @@ RES = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
 BASE = os.path.dirname(sys.executable) if getattr(sys, "frozen", False) else os.path.dirname(os.path.abspath(__file__))
 
 
+PASTA_PERSONAGEM = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "CortadorPlay", "personagem")
+
+
 def pasta_personagem():
-    for p in (os.path.join(BASE, "personagem"), os.path.join(RES, "personagem")):
-        if os.path.isdir(p):
-            return p
+    """Personagem que a própria pessoa adicionou (fica guardado no PC dela)."""
+    if os.path.exists(os.path.join(PASTA_PERSONAGEM, "fechada.png")):
+        return PASTA_PERSONAGEM
     return None
+
+
+def salvar_personagem(fechada, aberta=None, piscando=None):
+    """Copia as imagens escolhidas pra pasta do programa (PNG, até 1080px)."""
+    os.makedirs(PASTA_PERSONAGEM, exist_ok=True)
+    for nome, arq in (("fechada", fechada), ("aberta", aberta or fechada), ("piscando", piscando or fechada)):
+        im = Image.open(arq).convert("RGBA")
+        im.thumbnail((1080, 1080), Image.LANCZOS)
+        im.save(os.path.join(PASTA_PERSONAGEM, f"{nome}.png"))
+    return PASTA_PERSONAGEM
+
+
+def remover_personagem():
+    import shutil
+    shutil.rmtree(PASTA_PERSONAGEM, ignore_errors=True)
 
 
 def ffmpeg_exe():
@@ -286,7 +304,7 @@ def montar(entrada, inicio, fim, saida, op, tmp, previa=False, enc="libx264"):
         if fonte == "camera" and not cam:
             fonte = "canto"
         # em cima: o vídeo inteiro (com fundo desfocado preenchendo o resto)
-        sp = "split=2[t0][t1]" if usa_personagem else "split=3[t0][t1][g1]"
+        sp = "split=3[t0][t1][g1]"
         fc.append(f"[0:v]{sp};"
                   f"[t0]scale={W}:{HT}:force_original_aspect_ratio=increase,crop={W}:{HT},boxblur=20:2,eq=brightness=-0.12[tb];"
                   f"[t1]scale={ww}:-2,crop='min(iw,{W})':'min(ih,{HT})'[tf];[tb][tf]overlay=(W-w)/2:(H-h)/2[topo]")
@@ -306,9 +324,13 @@ def montar(entrada, inicio, fim, saida, op, tmp, previa=False, enc="libx264"):
             boca = intervalos_boca(entrada, inicio, dur)
             piscas = [(t, t + 0.15) for t in np.arange(1.5, dur, 3.7)]
             piscas = [(a, b) for a, b in piscas if not any(x < b and a < y for x, y in boca)]
-            prep = f"scale={W}:-2,crop={W}:{HT}"
-            fc.append(f"[{i_f}:v]{prep}[pf];[{i_a}:v]{prep}[pa];[{i_p}:v]{prep}[pp]")
-            fc.append(f"[pf][pa]overlay=0:0:enable='{_enable(boca)}'[pb];[pb][pp]overlay=0:0:enable='{_enable(piscas)}'[baixo]")
+            # fundo: o próprio vídeo desfocado; o personagem (com ou sem transparência) por cima, inteiro
+            fc.append(f"[g1]scale={W}:{HT}:force_original_aspect_ratio=increase,crop={W}:{HT},boxblur=20:2,"
+                      f"eq=brightness=-0.15,split=3[bg0][bg1][bg2]")
+            prep = f"scale={W}:{HT}:force_original_aspect_ratio=decrease"
+            for k, (i_img, lab) in enumerate(((i_f, "cf"), (i_a, "ca"), (i_p, "cp"))):
+                fc.append(f"[{i_img}:v]{prep},format=rgba[{lab}i];[bg{k}][{lab}i]overlay=(W-w)/2:H-h:shortest=1[{lab}]")
+            fc.append(f"[cf][ca]overlay=0:0:enable='{_enable(boca)}'[pb];[pb][cp]overlay=0:0:enable='{_enable(piscas)}'[baixo]")
         elif fonte == "camera":
             fx, fy, fw, fh = cam
             fc.append(f"[g1]crop=w='iw*{fw:.4f}':h='ih*{fh:.4f}':x='iw*{fx:.4f}':y='ih*{fy:.4f}'[cam]")
@@ -560,7 +582,7 @@ def detectar_camera(path, total, pular_ini=0, pular_fim=0, n=28, progresso=None)
 
 
 # ---------------------------------------------------------------- atualização
-VERSAO = "1.3"
+VERSAO = "1.4"
 REPO = "Jhonatan-slv/cortador_play"
 
 

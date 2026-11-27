@@ -9,6 +9,6 @@ GERAR O APLICATIVO PARA COMPARTILHAR (.exe / instalador)
 2. Dois cliques em GERAR_EXE.bat.
 3. O instalador sai em: Instalador\Instalar_CortadorPlay.exe
 
-TROCAR O PERSONAGEM (tela dividida)
-Na pasta "personagem" tem 3 imagens: fechada.png, aberta.png e piscando.png.
-Troque por outras do mesmo tamanho (quadradas) com os mesmos nomes.
+PERSONAGEM (tela dividida, para quem nao tem webcam)
+Em "Tela dividida" > "Personagem", clique em "Adicionar personagem" e escolha suas imagens
+(1 imagem, ou 3: boca fechada, boca aberta e piscando).
