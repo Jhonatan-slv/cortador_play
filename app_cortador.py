@@ -1026,11 +1026,10 @@ class App(ctk.CTk):
         self._travar(True)
         self.bt_baixar.configure(state="disabled")
 
-        def prog(p, vel, eta):
+        def prog(p, txt):
             pct = int(p * 100)
-            extra = "   ".join(x for x in (vel, f"faltam {eta}" if eta else "") if x)
-            self.status(f"Baixando do YouTube... {pct}%   {extra}", p)
-            self.after(0, lambda: None if self.tocando else self.prev.configure(image="", text=f"Baixando o vídeo...\n\n{pct}%"))
+            self.status(txt, p)
+            self.after(0, lambda: None if self.tocando else self.prev.configure(image="", text=f"Baixando o vídeo...\n\n{pct}%\n\n" + txt.split("•")[-1].strip()))
 
         def job():
             try:

@@ -5,6 +5,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
@@ -541,14 +542,42 @@ def baixar(url, pasta, progresso=None, parar=None):
     import yt_dlp
     os.makedirs(pasta, exist_ok=True)
 
+    inicio_t = time.time()
+    arquivos = {}            # o YouTube manda vídeo e áudio separados: soma os dois
+
+    def tempo(seg):
+        seg = int(max(0, seg))
+        return f"{seg // 60}min {seg % 60:02d}s" if seg >= 60 else f"{seg}s"
+
     def gancho(d):
         if parar and parar():
             raise yt_dlp.utils.DownloadCancelled("cancelado")
-        if progresso and d.get("status") == "downloading":
+        if not progresso:
+            return
+        nome = d.get("filename") or d.get("tmpfilename") or "?"
+        if d.get("status") == "downloading":
             tot = d.get("total_bytes") or d.get("total_bytes_estimate") or 0
-            p = d.get("downloaded_bytes", 0) / tot if tot else 0
-            limpa = lambda x: re.sub(r"\x1b\[[0-9;]*m", "", x or "").strip()
-            progresso(p, limpa(d.get("_speed_str")), limpa(d.get("_eta_str")))
+            arquivos[nome] = (d.get("downloaded_bytes", 0), tot)
+        elif d.get("status") == "finished":
+            feito, tot = arquivos.get(nome, (0, 0))
+            arquivos[nome] = (max(feito, tot), max(feito, tot))
+        feito = sum(v[0] for v in arquivos.values())
+        total = sum(v[1] for v in arquivos.values())
+        # o áudio só aparece depois do vídeo: conta ~8% a mais enquanto ele não começou
+        if len(arquivos) == 1 and total:
+            total = int(total * 1.08)
+        p = min(0.99, feito / total) if total else 0
+        passado = time.time() - inicio_t
+        falta = passado * (1 - p) / p if p > 0.02 else None
+        vel = feito / passado / 1048576 if passado > 0 else 0
+        txt = (f"Baixando do YouTube... {int(p * 100)}%   •   {feito / 1048576:.0f} de {total / 1048576:.0f} MB"
+               f"   •   {vel:.1f} MB/s   •   já foi {tempo(passado)}")
+        txt += f"   •   falta ~{tempo(falta)}" if falta is not None else "   •   calculando o tempo..."
+        progresso(p, txt)
+
+    def gancho_pos(d):
+        if progresso and d.get("status") == "started":
+            progresso(0.99, f"Juntando vídeo e áudio...   •   já foi {tempo(time.time() - inicio_t)}")
 
     opts = {
         # H.264 (avc1) primeiro: AV1/VP9 são muito pesados pra decodificar em PCs mais antigos
@@ -562,6 +591,7 @@ def baixar(url, pasta, progresso=None, parar=None):
         "no_warnings": True,
         "noprogress": True,
         "progress_hooks": [gancho],
+        "postprocessor_hooks": [gancho_pos],
     }
     ff = _pasta_ffmpeg()
     if ff:
@@ -670,7 +700,7 @@ def detectar_camera(path, total, pular_ini=0, pular_fim=0, n=28, progresso=None)
 
 
 # ---------------------------------------------------------------- atualização
-VERSAO = "1.16"
+VERSAO = "1.17"
 BETA = True
 REPO = "Jhonatan-slv/cortador_play"
 
