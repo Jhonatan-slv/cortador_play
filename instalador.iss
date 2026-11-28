@@ -1,7 +1,7 @@
 ﻿; Instalador do Cortador Play (Inno Setup 6)
 [Setup]
 AppName=Cortador Play
-AppVersion=1.12 Beta
+AppVersion=1.13 Beta
 AppPublisher=Jhow Play
 AppPublisherURL=https://www.youtube.com/@jhowplayoficial
 DefaultDirName={localappdata}\Programs\CortadorPlay

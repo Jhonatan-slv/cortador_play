@@ -1061,6 +1061,10 @@ class App(ctk.CTk):
             return
         self.video = p
         self.cam_box, self.cam_video = None, None
+        cod = cc.codec_video(p)
+        if cod in ("av1", "vp9"):
+            self.after(300, lambda: self.status(f"⚠ Este vídeo usa o formato {cod.upper()}, que é pesado pra PCs mais antigos: "
+                                                f"as prévias e os cortes podem demorar bem mais."))
         self.lb_video.configure(text=f"{os.path.basename(p)}\nDuração: {cc.fmt(self.total)}")
         self.lb_saida.configure(text=self._pasta_saida())
         self.limpar_lista()

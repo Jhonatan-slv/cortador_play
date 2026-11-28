@@ -507,7 +507,9 @@ def baixar(url, pasta, progresso=None, parar=None):
             progresso(p, limpa(d.get("_speed_str")), limpa(d.get("_eta_str")))
 
     opts = {
-        "format": "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/b",
+        # H.264 (avc1) primeiro: AV1/VP9 são muito pesados pra decodificar em PCs mais antigos
+        "format": ("bv*[vcodec^=avc1][height<=1080]+ba[ext=m4a]/bv*[vcodec^=avc1][height<=1080]+ba/"
+                   "bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]/b"),
         "merge_output_format": "mp4",
         "outtmpl": os.path.join(pasta, "%(title).80s [%(id)s].%(ext)s"),
         "windowsfilenames": True,
@@ -624,7 +626,7 @@ def detectar_camera(path, total, pular_ini=0, pular_fim=0, n=28, progresso=None)
 
 
 # ---------------------------------------------------------------- atualização
-VERSAO = "1.12"
+VERSAO = "1.13"
 BETA = True
 REPO = "Jhonatan-slv/cortador_play"
 
@@ -702,3 +704,9 @@ def limpar_temporarios(manter=()):
             except Exception:
                 pass
     return total / 1048576
+
+
+def codec_video(path):
+    r = _run([FF, "-hide_banner", "-i", path], capture_output=True, text=True, errors="ignore")
+    m = re.search(r"Video:\s*([a-z0-9]+)", r.stderr)
+    return m.group(1) if m else ""

@@ -1,6 +1,6 @@
 ## Novidades
-- O Cortador Play agora está em versão Beta (ainda recebendo muitas melhorias)
-- Prévia não fica mais parada em 99%/100%: começa a tocar logo que fica pronta
+- Vídeos do YouTube agora baixam em H.264, bem mais leve pra prévia e cortes em PCs mais antigos
+- Aviso quando o vídeo escolhido usa um formato pesado (AV1/VP9)
 
 ## Como instalar
 Baixe o `Instalar_CortadorPlay.exe` abaixo e abra.
