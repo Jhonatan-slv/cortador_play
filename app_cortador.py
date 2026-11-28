@@ -16,7 +16,7 @@ from PIL import Image, ImageTk
 import cortes_core as cc
 
 TEMAS = {
-    "Neon Jhow":   dict(PINK="#ff3cc8", PINK_H="#c42a99", CYAN="#00e6ff", CYAN_H="#00b5c9", YEL="#ffd21e", BG="#120a24",
+    "Padrão":      dict(PINK="#ff3cc8", PINK_H="#c42a99", CYAN="#00e6ff", CYAN_H="#00b5c9", YEL="#ffd21e", BG="#120a24",
                         CARD="#1d1238", FUNDO2="#0b0618", PAINEL="#150c2c", BTN="#3a2a6a", BTN_H="#4b3a85", BORDA="#5a4a8a",
                         HOVER2="#2a1c4a", TXT="#cfc3f5", SUB="#9d8fc7", SUB2="#b9a8e8", TITULO="#ffffff", MODO="dark"),
     "Oceano":      dict(PINK="#00a8ff", PINK_H="#0084c9", CYAN="#3cffd0", CYAN_H="#22c9a3", YEL="#ffd21e", BG="#071826",
@@ -116,9 +116,9 @@ def sistema_claro():
         return False
 
 
-TEMA = ler_config().get("tema", "Neon Jhow")
-if TEMA not in TEMAS:
-    TEMA = "Neon Jhow"
+TEMA = ler_config().get("tema", "Padrão")
+if TEMA not in TEMAS:          # inclui o nome antigo "Neon Jhow"
+    TEMA = "Padrão"
 MODO_ESCOLHIDO = ler_config().get("modo", "escuro")   # escuro / claro / sistema
 _claro = MODO_ESCOLHIDO == "claro" or (MODO_ESCOLHIDO == "sistema" and sistema_claro())
 globals().update(versao_clara(TEMAS[TEMA]) if _claro else TEMAS[TEMA])

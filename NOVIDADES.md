@@ -1,6 +1,5 @@
 ## Novidades
-- Temas com prévia: cada tema mostra uma mini tela de como o app vai ficar
-- A prévia muda junto com o modo claro ou escuro
+- O tema neon rosa e azul agora se chama "Padrão"
 
 ## Como instalar
 Baixe o `Instalar_CortadorPlay.exe` abaixo e abra.
