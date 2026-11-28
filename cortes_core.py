@@ -261,14 +261,37 @@ def _fonte(tam):
 
 
 def etiqueta_png(texto, path, y0=150):
+    """Etiqueta no topo: quebra em até 2 linhas e diminui a letra se precisar, pra aparecer inteira."""
     im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     d = ImageDraw.Draw(im)
-    f = _fonte(64)
-    bb = d.textbbox((0, 0), texto, font=f)
-    pw, ph = bb[2] - bb[0] + 90, bb[3] - bb[1] + 50
+    larg_max = W - 140                     # espaço pro texto dentro da caixa
+
+    def quebrar(f):
+        pal = texto.split()
+        if d.textlength(texto, font=f) <= larg_max or len(pal) < 2:
+            return [texto]
+        melhor = None                      # divide no ponto que deixa as 2 linhas mais parecidas
+        for i in range(1, len(pal)):
+            l1, l2 = " ".join(pal[:i]), " ".join(pal[i:])
+            m = max(d.textlength(l1, font=f), d.textlength(l2, font=f))
+            if melhor is None or m < melhor[0]:
+                melhor = (m, [l1, l2])
+        return melhor[1]
+
+    tam = 64
+    while True:
+        f = _fonte(tam)
+        linhas = quebrar(f)
+        if max(d.textlength(l, font=f) for l in linhas) <= larg_max or tam <= 30:
+            break
+        tam -= 2
+    alt_l = int(tam * 1.18)
+    tw = max(d.textlength(l, font=f) for l in linhas)
+    pw, ph = int(tw) + 90, alt_l * len(linhas) + 44
     x0 = (W - pw) // 2
     d.rounded_rectangle([x0, y0, x0 + pw, y0 + ph], 36, fill=(14, 8, 28, 225), outline=(255, 60, 200, 255), width=6)
-    d.text((W / 2, y0 + ph / 2), texto, font=f, fill=(255, 255, 255, 255), anchor="mm")
+    for i, l in enumerate(linhas):
+        d.text((W / 2, y0 + 22 + alt_l * (i + 0.5)), l, font=f, fill=(255, 255, 255, 255), anchor="mm")
     im.save(path)
     return path
 
@@ -647,7 +670,7 @@ def detectar_camera(path, total, pular_ini=0, pular_fim=0, n=28, progresso=None)
 
 
 # ---------------------------------------------------------------- atualização
-VERSAO = "1.15"
+VERSAO = "1.16"
 BETA = True
 REPO = "Jhonatan-slv/cortador_play"
 

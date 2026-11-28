@@ -1,6 +1,6 @@
 ## Novidades
-- Legendas no tempo certo da fala: uma frase nunca aparece por cima da outra
-- As legendas quebram no fim de cada frase e somem antes da próxima começar
+- Etiqueta do topo aparece sempre inteira: títulos grandes quebram em 2 linhas e a letra se ajusta
+- (v1.15) Legendas no tempo certo da fala, sem uma ficar por cima da outra
 
 ## Como instalar
 Baixe o `Instalar_CortadorPlay.exe` abaixo e abra.
