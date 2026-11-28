@@ -1,6 +1,6 @@
 ## Novidades
-- Legendas automáticas agora aparecem na prévia (▶), do jeito que vão ficar no corte salvo
-- As legendas da prévia são reaproveitadas na hora de salvar: o corte sai mais rápido
+- Legendas no tempo certo da fala: uma frase nunca aparece por cima da outra
+- As legendas quebram no fim de cada frase e somem antes da próxima começar
 
 ## Como instalar
 Baixe o `Instalar_CortadorPlay.exe` abaixo e abra.

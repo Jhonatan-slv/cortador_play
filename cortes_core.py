@@ -210,21 +210,42 @@ def escrever_ass(palavras, path, y, tam=92, cor="#FFD21E"):
            "Style: L,Arial Black,{tam},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,7,3,5,60,60,0,1\n\n"
            "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
     cab = cab.replace("{tam}", str(int(tam)))
+    # palavras em ordem e sem uma começar antes da anterior terminar
+    pal = []
+    for a_, b_, p in sorted(palavras, key=lambda w: w[0]):
+        if pal and a_ < pal[-1][1]:
+            a_ = pal[-1][1]
+        if b_ <= a_ + 0.05:
+            b_ = a_ + 0.12
+        pal.append((a_, b_, p))
+    # grupos de até 3 palavras; quebra também em pausa ou fim de frase
     grupos, g = [], []
-    for w in palavras:
-        if g and (len(g) >= 3 or w[0] - g[0][0] > 1.4 or w[0] - g[-1][1] > 0.6):
+    for w in pal:
+        fim_frase = g and g[-1][2].rstrip()[-1:] in ".!?,;:"
+        if g and (len(g) >= 3 or fim_frase or w[0] - g[0][0] > 1.4 or w[0] - g[-1][1] > 0.5):
             grupos.append(g)
             g = []
         g.append(w)
     if g:
         grupos.append(g)
-    linhas = []
-    for g in grupos:
-        for k, (a, b, _) in enumerate(g):
-            fim = g[k + 1][0] if k + 1 < len(g) else b + 0.25
+    eventos = []
+    for gi, g in enumerate(grupos):
+        prox = grupos[gi + 1][0][0] if gi + 1 < len(grupos) else None
+        for k, (a_, b_, _) in enumerate(g):
+            if k + 1 < len(g):
+                fim = g[k + 1][0]
+            else:
+                fim = b_ + 0.3             # a última palavra fica um pouquinho na tela...
+                if prox is not None:
+                    fim = min(fim, prox)   # ...mas some antes da próxima frase começar
             txt = " ".join(("{\\c" + cor_ass + "}" + p.upper() + r"{\c&HFFFFFF&}") if j == k else p.upper()
                            for j, (_, _, p) in enumerate(g))
-            linhas.append(f"Dialogue: 0,{_ass_tempo(a)},{_ass_tempo(fim)},L,,0,0,0,,{{\\pos(540,{y})}}{txt}")
+            eventos.append([a_, fim, txt])
+    # garantia final: nunca duas legendas ao mesmo tempo
+    for i in range(len(eventos) - 1):
+        eventos[i][1] = min(eventos[i][1], eventos[i + 1][0])
+    linhas = [f"Dialogue: 0,{_ass_tempo(a_)},{_ass_tempo(b_)},L,,0,0,0,,{{\\pos(540,{y})}}{txt}"
+              for a_, b_, txt in eventos if b_ - a_ >= 0.02]
     with open(path, "w", encoding="utf-8") as f:
         f.write(cab + "\n".join(linhas) + "\n")
     return path
@@ -626,7 +647,7 @@ def detectar_camera(path, total, pular_ini=0, pular_fim=0, n=28, progresso=None)
 
 
 # ---------------------------------------------------------------- atualização
-VERSAO = "1.14"
+VERSAO = "1.15"
 BETA = True
 REPO = "Jhonatan-slv/cortador_play"
 
