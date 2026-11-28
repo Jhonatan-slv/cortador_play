@@ -1,5 +1,6 @@
 ## Novidades
-- O tema neon rosa e azul agora se chama "Padrão"
+- O Cortador Play agora está em versão Beta (ainda recebendo muitas melhorias)
+- Prévia não fica mais parada em 99%/100%: começa a tocar logo que fica pronta
 
 ## Como instalar
 Baixe o `Instalar_CortadorPlay.exe` abaixo e abra.

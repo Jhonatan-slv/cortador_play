@@ -408,7 +408,7 @@ def montar(entrada, inicio, fim, saida, op, tmp, previa=False, enc="libx264"):
     audio = ["-af", "loudnorm=I=-14:TP=-1.5:LRA=11"] if op.get("normalizar") and not previa else []
     cmd += ["-t", f"{dur:.3f}", "-filter_complex", ";".join(fc), "-map", f"[{ult}]", "-map", "0:a?", *audio,
             *_args_video(enc, previa), "-pix_fmt", "yuv420p", "-r", fps,
-            "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", saida]
+            "-c:a", "aac", "-b:a", "160k", *([] if previa else ["-movflags", "+faststart"]), saida]
     return cmd
 
 
@@ -624,7 +624,8 @@ def detectar_camera(path, total, pular_ini=0, pular_fim=0, n=28, progresso=None)
 
 
 # ---------------------------------------------------------------- atualização
-VERSAO = "1.11"
+VERSAO = "1.12"
+BETA = True
 REPO = "Jhonatan-slv/cortador_play"
 
 

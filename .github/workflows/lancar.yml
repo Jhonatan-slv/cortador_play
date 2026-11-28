@@ -39,7 +39,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.versao.outputs.v }}
-          name: Cortador Play v${{ steps.versao.outputs.v }}
+          name: Cortador Play v${{ steps.versao.outputs.v }} (beta)
           target_commitish: ${{ github.sha }}
           make_latest: true
           files: Instalador/Instalar_CortadorPlay.exe

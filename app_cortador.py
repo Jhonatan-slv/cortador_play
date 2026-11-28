@@ -468,7 +468,7 @@ class JanelaConfig(ctk.CTkToplevel):
 
     # ---- sobre
     def _aba_sobre(self, f):
-        ctk.CTkLabel(f, text=f"Cortador Play  v{cc.VERSAO}", font=ctk.CTkFont(size=18, weight="bold"),
+        ctk.CTkLabel(f, text=f"Cortador Play  v{cc.VERSAO} (beta)", font=ctk.CTkFont(size=18, weight="bold"),
                      text_color=TITULO).pack(anchor="w", padx=10, pady=(18, 4))
         ctk.CTkLabel(f, text="Cortes verticais para Shorts, TikTok e Reels. Feito por Jhow Play.", text_color=SUB).pack(anchor="w", padx=10)
         l = ctk.CTkFrame(f, fg_color="transparent")
@@ -664,7 +664,10 @@ class App(ctk.CTk):
         topo.pack(fill="x", padx=16, pady=(12, 0))
         ctk.CTkLabel(topo, text="✂  CORTADOR", font=ctk.CTkFont(size=28, weight="bold"), text_color=TITULO).pack(side="left")
         ctk.CTkLabel(topo, text=" PLAY", font=ctk.CTkFont(size=28, weight="bold"), text_color=PINK).pack(side="left")
-        ctk.CTkLabel(topo, text=f"Shorts • TikTok • Reels  (1080x1920)   v{cc.VERSAO}", text_color=SUB2).pack(side="right")
+        if getattr(cc, "BETA", False):
+            ctk.CTkLabel(topo, text=" BETA ", font=ctk.CTkFont(size=13, weight="bold"), text_color="#1a1033",
+                         fg_color=YEL, corner_radius=8).pack(side="left", padx=10, pady=(6, 0))
+        ctk.CTkLabel(topo, text=f"Shorts • TikTok • Reels  (1080x1920)   v{cc.VERSAO}{' beta' if getattr(cc, 'BETA', False) else ''}", text_color=SUB2).pack(side="right")
         ctk.CTkButton(topo, text="⚙", width=42, height=36, font=ctk.CTkFont(size=20), fg_color=BTN, hover_color=BTN_H,
                       text_color=TITULO, command=lambda: JanelaConfig(self)).pack(side="right", padx=(14, 0))
 
@@ -1142,8 +1145,12 @@ class App(ctk.CTk):
                                            bt.configure(text=f"{pct}%")))
                     self.status(f"Preparando a prévia... {pct}%", f)
                 cc.cortar(self.video, s["inicio"], s["fim"], out, op, previa=True, progresso=prog)
+                wav = out[:-4] + ".wav"
+                if sys.platform == "win32":
+                    subprocess.run([cc.FF, "-y", "-v", "error", "-i", out, "-vn", "-ac", "2", "-ar", "44100", wav],
+                                   creationflags=cc.LEVE)
                 self.status("Prévia pronta! Tocando aqui ao lado.", 0)
-                self.after(0, lambda: self.abrir_player(out, s))
+                self.after(0, lambda: self.abrir_player(out, s, wav))
             except Exception as e:
                 self.after(0, lambda: messagebox.showerror("Cortador Play", f"Não consegui gerar a prévia:\n{e}"))
             finally:
@@ -1152,10 +1159,10 @@ class App(ctk.CTk):
         threading.Thread(target=job, daemon=True).start()
 
     # ------------------------------------------------------------ player
-    def abrir_player(self, arq, seg):
+    def abrir_player(self, arq, seg, wav=None):
         dur = seg["fim"] - seg["inicio"]
         self.tocando = {"arq": arq, "seg": seg, "dur": dur, "pos": 0.0, "rodando": False,
-                        "proc": None, "t0": 0.0, "ini": 0.0, "frame": None, "gen": 0}
+                        "proc": None, "t0": 0.0, "ini": 0.0, "frame": None, "gen": 0, "wav": wav}
         self.sl_tempo.configure(to=max(0.1, dur))
         self.ctrl.pack(fill="x", pady=(6, 0))
         self._tocar(0.0)
@@ -1183,17 +1190,24 @@ class App(ctk.CTk):
         self._parar_midia()
         pos = max(0.0, min(pos, t["dur"] - 0.05))
         gen = t["gen"]
-        # som (Windows): extrai o áudio a partir da posição e toca
+        # som (Windows): toca o áudio já preparado; se pulou pra outro ponto, prepara em segundo plano
         if sys.platform == "win32":
-            try:
-                import winsound
-                wav = os.path.join(self.tmpdir, f"som_{gen}.wav")
-                subprocess.run([cc.FF, "-y", "-v", "error", "-ss", f"{pos:.2f}", "-i", t["arq"], "-vn", "-ac", "2",
-                                "-ar", "44100", wav], creationflags=cc.LEVE)
-                if os.path.exists(wav):
-                    winsound.PlaySound(wav, winsound.SND_FILENAME | winsound.SND_ASYNC)
-            except Exception:
-                pass
+            def som(pos=pos, gen=gen):
+                try:
+                    import winsound
+                    if pos < 0.05 and t.get("wav") and os.path.exists(t["wav"]):
+                        wav = t["wav"]
+                    else:
+                        wav = os.path.join(self.tmpdir, f"som_{gen}.wav")
+                        subprocess.run([cc.FF, "-y", "-v", "error", "-ss", f"{pos:.2f}", "-i", t["arq"], "-vn", "-ac", "2",
+                                        "-ar", "44100", wav], creationflags=cc.LEVE)
+                    if self.tocando is t and t["gen"] == gen and os.path.exists(wav):
+                        # alinha o vídeo com o momento em que o som começa
+                        t["t0"] = time.time() - (t["pos"] - pos)
+                        winsound.PlaySound(wav, winsound.SND_FILENAME | winsound.SND_ASYNC)
+                except Exception:
+                    pass
+            threading.Thread(target=som, daemon=True).start()
         p = subprocess.Popen([cc.FF, "-v", "error", "-threads", "1", "-ss", f"{pos:.2f}", "-i", t["arq"], "-an",
                               "-vf", f"scale={PW}:{PH},fps=30", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
                              stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=cc.LEVE)
