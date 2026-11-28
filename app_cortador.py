@@ -135,6 +135,47 @@ if sys.platform == "win32":
         pass
 
 
+def miniatura_tema(t, largura=170, altura=104):
+    """Desenha uma mini tela do app com as cores do tema (pra pré-visualização)."""
+    from PIL import ImageDraw
+    s, w, h = 3, 184, 112
+    im = Image.new("RGB", (w * s, h * s), t["BG"])
+    d = ImageDraw.Draw(im)
+    R = lambda x0, y0, x1, y1, cor, r=4, borda=None: d.rounded_rectangle(
+        [x0 * s, y0 * s, x1 * s, y1 * s], r * s, fill=cor, outline=borda, width=s if borda else 0)
+    # topo
+    d.text((6 * s, 4 * s), "CORTADOR", fill=t["TITULO"], font=None)
+    R(6, 5, 38, 10, t["TITULO"], 2)
+    R(40, 5, 56, 10, t["PINK"], 2)
+    R(w - 16, 4, w - 6, 12, t["BTN"], 3)
+    # coluna esquerda: 3 cartões
+    y = 16
+    for alt in (26, 30, 26):
+        R(6, y, 84, y + alt, t["CARD"], 5)
+        R(11, y + 4, 34, y + 7, t["CYAN"], 2)
+        R(11, y + 11, 44, y + 17, t["PINK"], 3)
+        R(48, y + 11, 78, y + 17, t["BTN"], 3)
+        if alt > 26:
+            R(11, y + 21, 60, y + 24, t["SUB"], 2)
+        y += alt + 4
+    # coluna direita: prévia vertical + lista
+    R(90, 16, w - 6, h - 26, t["CARD"], 5)
+    R(95, 21, 125, h - 31, t["FUNDO2"], 3)
+    R(99, 30, 121, 52, t["PINK"], 2)
+    R(99, 56, 121, 74, t["CYAN"], 2)
+    for k in range(4):
+        yy = 22 + k * 12
+        R(130, yy, w - 11, yy + 9, t["PAINEL"], 3)
+        R(133, yy + 2, 139, yy + 7, t["PINK"], 2)
+        R(143, yy + 3, w - 30, yy + 6, t["TXT"], 1)
+        R(w - 24, yy + 2, w - 14, yy + 7, t["PINK"], 2)
+    # botão principal
+    R(90, h - 21, w - 6, h - 6, t["CARD"], 5)
+    R(95, h - 18, w - 45, h - 9, t["PINK"], 3)
+    R(w - 41, h - 18, w - 11, h - 9, t["BTN"], 3)
+    return im.resize((largura, altura), Image.LANCZOS)
+
+
 class JanelaConfig(ctk.CTkToplevel):
     """⚙ Configurações: tema, pasta dos cortes, personagem e sobre."""
 
@@ -324,15 +365,13 @@ class JanelaConfig(ctk.CTkToplevel):
             if _claro:
                 t = versao_clara(t)
             atual = nome == TEMA
-            card = ctk.CTkFrame(grade, fg_color=t["CARD"], corner_radius=12, width=160, height=128,
+            card = ctk.CTkFrame(grade, fg_color=t["CARD"], corner_radius=12, width=188, height=190,
                                 border_width=3 if atual else 1, border_color=t["PINK"] if atual else t["BORDA"])
-            card.grid(row=i // 4, column=i % 4, padx=6, pady=6)
+            card.grid(row=i // 4, column=i % 4, padx=5, pady=5)
             card.grid_propagate(False)
             card.pack_propagate(False)
-            barra = ctk.CTkFrame(card, fg_color=t["BG"], corner_radius=8, height=38)
-            barra.pack(fill="x", padx=8, pady=(8, 4))
-            for cor in ("PINK", "CYAN", "YEL"):
-                ctk.CTkFrame(barra, fg_color=t[cor], width=22, height=22, corner_radius=11).pack(side="left", padx=4, pady=8)
+            mini = miniatura_tema(t)
+            ctk.CTkLabel(card, text="", image=ctk.CTkImage(mini, size=mini.size)).pack(pady=(10, 4))
             ctk.CTkLabel(card, text=nome, text_color=t["TITULO"], font=ctk.CTkFont(size=13, weight="bold")).pack()
             ctk.CTkButton(card, text="✓ Em uso" if atual else "Usar", height=26, width=120,
                           fg_color=t["PINK"], hover_color=t["PINK_H"], text_color="#ffffff",
