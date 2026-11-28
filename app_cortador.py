@@ -1035,7 +1035,8 @@ class App(ctk.CTk):
             try:
                 self.status("Conectando ao YouTube...", 0)
                 arq = cc.baixar(url, pasta, prog, parar=lambda: self.cancelar)
-                self.status("Download concluído!", 1)
+                if not self.lb_status.cget("text").startswith("Esse vídeo já estava"):
+                    self.status("✅ Download concluído!", 1)
                 def pronto():
                     for e in (self.pini, self.pfim):
                         e.delete(0, "end")

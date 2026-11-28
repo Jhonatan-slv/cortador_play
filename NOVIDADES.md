@@ -1,6 +1,6 @@
 ## Novidades
-- Download do YouTube mais detalhado: porcentagem, MB baixados, velocidade, tempo que já foi e quanto falta
-- Mostra quando está juntando o vídeo e o áudio no final
+- Vídeo do YouTube que já tinha sido baixado em formato pesado (AV1) é baixado de novo em H.264, sozinho
+- Avisa quando o vídeo já estava baixado e reaproveita o arquivo
 
 ## Como instalar
 Baixe o `Instalar_CortadorPlay.exe` abaixo e abra.

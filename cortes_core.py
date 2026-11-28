@@ -600,6 +600,22 @@ def baixar(url, pasta, progresso=None, parar=None):
         info = ydl.extract_info(url, download=False)
         if info.get("is_live"):
             raise RuntimeError("Essa live ainda está AO VIVO. Espere ela terminar pra baixar.")
+        # já baixado antes? reaproveita — a não ser que esteja num formato pesado (AV1/VP9)
+        base = os.path.splitext(ydl.prepare_filename(info))[0]
+        for ext in (".mp4", ".mkv", ".webm"):
+            antigo = base + ext
+            if os.path.exists(antigo):
+                if codec_video(antigo) in ("av1", "vp9"):
+                    if progresso:
+                        progresso(0, "Esse vídeo já estava baixado em formato pesado (AV1). Baixando de novo em H.264...")
+                    try:
+                        os.remove(antigo)
+                    except OSError:
+                        pass
+                else:
+                    if progresso:
+                        progresso(1.0, "Esse vídeo já estava baixado — usando o arquivo que já existe.")
+                    return antigo
         info = ydl.extract_info(url, download=True)
         caminho = ydl.prepare_filename(info)
     base = os.path.splitext(caminho)[0]
@@ -700,7 +716,7 @@ def detectar_camera(path, total, pular_ini=0, pular_fim=0, n=28, progresso=None)
 
 
 # ---------------------------------------------------------------- atualização
-VERSAO = "1.17"
+VERSAO = "1.18"
 BETA = True
 REPO = "Jhonatan-slv/cortador_play"
 
