@@ -1,7 +1,7 @@
 ## Novidades
-- Novo botão 🎨 Tema: escolha as cores do app
-- 6 temas: Neon Jhow, Oceano, Pôr do sol, Floresta, Grafite e Vermelho gamer
-- O tema escolhido fica salvo
+- Nova engrenagem ⚙ de Configurações: tema, pasta dos cortes, personagem e "procurar atualização"
+- 4 temas novos: Meia-noite, Ouro, Synthwave e Claro (agora são 10)
+- Dá pra trocar a pasta dos cortes e o personagem a qualquer momento
 
 ## Como instalar
 Baixe o `Instalar_CortadorPlay.exe` abaixo e abra.
