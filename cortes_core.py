@@ -624,7 +624,7 @@ def detectar_camera(path, total, pular_ini=0, pular_fim=0, n=28, progresso=None)
 
 
 # ---------------------------------------------------------------- atualização
-VERSAO = "2.0"
+VERSAO = "1.11"
 REPO = "Jhonatan-slv/cortador_play"
 
 
