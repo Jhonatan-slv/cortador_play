@@ -601,12 +601,15 @@ def detectar_camera(path, total, pular_ini=0, pular_fim=0, n=28, progresso=None)
 
 
 # ---------------------------------------------------------------- atualização
-VERSAO = "1.5"
+VERSAO = "1.6"
 REPO = "Jhonatan-slv/cortador_play"
 
 
+SITE = "https://cortadorplay.github.io"
+
+
 def checar_atualizacao():
-    """Retorna (versao_nova, link) se tiver versão mais nova no GitHub; senão None."""
+    """Retorna {versao, novidades, url_instalador, tamanho} se tiver versão mais nova; senão None."""
     import json
     import urllib.request
     req = urllib.request.Request(f"https://api.github.com/repos/{REPO}/releases/latest",
@@ -615,6 +618,40 @@ def checar_atualizacao():
         d = json.load(r)
     tag = d.get("tag_name", "").lstrip("vV")
     num = lambda v: tuple(int(x) for x in re.findall(r"\d+", v)[:3])
-    if tag and num(tag) > num(VERSAO):
-        return tag, d.get("html_url") or f"https://github.com/{REPO}/releases/latest"
-    return None
+    if not tag or num(tag) <= num(VERSAO):
+        return None
+    corpo = d.get("body") or ""
+    novidades = []
+    if "## Novidades" in corpo:
+        for linha in corpo.split("## Novidades", 1)[1].splitlines()[1:]:
+            if linha.startswith("##"):
+                break
+            linha = linha.strip().lstrip("-*• ").strip()
+            if linha:
+                novidades.append(linha.replace("**", ""))
+    asset = next((x for x in d.get("assets", []) if x.get("name", "").lower().endswith(".exe")), None)
+    return {"versao": tag, "novidades": novidades[:6],
+            "url": asset["browser_download_url"] if asset else None,
+            "tamanho": asset.get("size", 0) if asset else 0}
+
+
+def baixar_instalador(url, progresso=None, parar=None):
+    """Baixa o instalador novo pra pasta temporária e devolve o caminho."""
+    import urllib.request
+    destino = os.path.join(tempfile.gettempdir(), "Instalar_CortadorPlay_nova.exe")
+    req = urllib.request.Request(url, headers={"User-Agent": "CortadorPlay"})
+    with urllib.request.urlopen(req, timeout=30) as r, open(destino + ".part", "wb") as f:
+        total = int(r.headers.get("Content-Length") or 0)
+        feito = 0
+        while True:
+            if parar and parar():
+                raise RuntimeError("cancelado")
+            bloco = r.read(256 * 1024)
+            if not bloco:
+                break
+            f.write(bloco)
+            feito += len(bloco)
+            if progresso and total:
+                progresso(feito / total, feito, total)
+    os.replace(destino + ".part", destino)
+    return destino

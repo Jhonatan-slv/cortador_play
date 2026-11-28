@@ -50,6 +50,115 @@ if sys.platform == "win32":
         pass
 
 
+class JanelaAtualizacao(ctk.CTkToplevel):
+    """Aviso de versão nova, no visual do app."""
+
+    def __init__(self, app, info):
+        super().__init__(app)
+        self.app, self.info, self.cancelar = app, info, False
+        self.title("Atualização disponível")
+        self.configure(fg_color=BG)
+        self.resizable(False, False)
+        w, h = 470, 440 + 26 * max(0, len(info["novidades"]) - 2)
+        app.update_idletasks()
+        x = app.winfo_rootx() + (app.winfo_width() - w) // 2
+        y = app.winfo_rooty() + (app.winfo_height() - h) // 3
+        self.geometry(f"{w}x{h}+{max(0, x)}+{max(0, y)}")
+        self.transient(app)
+        self.after(150, self._focar)
+        caixa = ctk.CTkFrame(self, fg_color=CARD, corner_radius=18, border_width=2, border_color=PINK)
+        caixa.pack(fill="both", expand=True, padx=14, pady=14)
+        try:
+            im = Image.open(os.path.join(cc.RES, "icone.ico"))
+            im.load()
+            ctk.CTkLabel(caixa, text="", image=ctk.CTkImage(im, size=(72, 72))).pack(pady=(22, 6))
+        except Exception:
+            pass
+        ctk.CTkLabel(caixa, text="🎉  NOVA VERSÃO DISPONÍVEL", font=ctk.CTkFont(size=20, weight="bold"),
+                     text_color="white").pack()
+        l = ctk.CTkFrame(caixa, fg_color="transparent")
+        l.pack(pady=(8, 4))
+        ctk.CTkLabel(l, text=f"v{cc.VERSAO}", text_color="#9d8fc7", font=ctk.CTkFont(size=16)).pack(side="left")
+        ctk.CTkLabel(l, text="  ➜  ", text_color=CYAN, font=ctk.CTkFont(size=16, weight="bold")).pack(side="left")
+        ctk.CTkLabel(l, text=f"v{info['versao']}", text_color=YEL, font=ctk.CTkFont(size=22, weight="bold")).pack(side="left")
+        if info["novidades"]:
+            nv = ctk.CTkFrame(caixa, fg_color="#120a24", corner_radius=12)
+            nv.pack(fill="x", padx=22, pady=(10, 4))
+            ctk.CTkLabel(nv, text="O que mudou:", text_color=CYAN, font=ctk.CTkFont(size=14, weight="bold")).pack(anchor="w", padx=14, pady=(10, 2))
+            for item in info["novidades"]:
+                ctk.CTkLabel(nv, text=f"•  {item}", text_color="#cfc3f5", wraplength=370, justify="left").pack(anchor="w", padx=14)
+            ctk.CTkFrame(nv, fg_color="transparent", height=8).pack()
+        else:
+            ctk.CTkLabel(caixa, text="Melhorias e correções para seus cortes ficarem ainda melhores.",
+                         text_color="#cfc3f5", wraplength=380).pack(pady=(10, 4))
+        bts = ctk.CTkFrame(caixa, fg_color="transparent")
+        bts.pack(side="bottom", fill="x", padx=22, pady=(6, 20))
+        self.lb = ctk.CTkLabel(caixa, text="", text_color="#9d8fc7")
+        self.barra = ctk.CTkProgressBar(caixa, progress_color=PINK, width=380)
+        self.bt_agora = ctk.CTkButton(bts, text="⬇  ATUALIZAR AGORA", height=46, font=ctk.CTkFont(size=16, weight="bold"),
+                                      fg_color=PINK, hover_color="#c42a99", command=self.atualizar)
+        self.bt_agora.pack(fill="x")
+        self.bt_depois = ctk.CTkButton(bts, text="Atualizar mais tarde", height=34, fg_color="transparent",
+                                       hover_color="#2a1c4a", text_color="#b9a8e8", command=self.fechar)
+        self.bt_depois.pack(fill="x", pady=(8, 0))
+        self.protocol("WM_DELETE_WINDOW", self.fechar)
+        ico = os.path.join(cc.RES, "icone.ico")
+        if sys.platform == "win32" and os.path.exists(ico):
+            self.after(250, lambda: self.iconbitmap(ico))
+
+    def _focar(self):
+        try:
+            self.lift()
+            self.focus_force()
+            self.grab_set()
+        except Exception:
+            pass
+
+    def fechar(self):
+        self.cancelar = True
+        try:
+            self.grab_release()
+        except Exception:
+            pass
+        self.destroy()
+
+    def atualizar(self):
+        url = self.info.get("url")
+        if not url:
+            import webbrowser
+            webbrowser.open(f"{cc.SITE}/?versao={cc.VERSAO}")
+            return self.fechar()
+        self.bt_agora.configure(state="disabled", text="Baixando a nova versão...")
+        self.bt_depois.configure(text="Cancelar")
+        self.barra.set(0)
+        self.lb.pack(side="bottom", pady=(0, 2))
+        self.barra.pack(side="bottom", pady=(6, 2))
+
+        def prog(f, feito, total):
+            self.after(0, lambda: (self.barra.set(f),
+                                   self.lb.configure(text=f"{int(f * 100)}%   ({feito // 1048576} de {total // 1048576} MB)")))
+
+        def job():
+            try:
+                arq = cc.baixar_instalador(url, prog, parar=lambda: self.cancelar)
+            except Exception:
+                if not self.cancelar:
+                    import webbrowser
+                    webbrowser.open(f"{cc.SITE}/?versao={cc.VERSAO}")
+                    self.after(0, self.fechar)
+                return
+            self.after(0, lambda: self._instalar(arq))
+        threading.Thread(target=job, daemon=True).start()
+
+    def _instalar(self, arq):
+        self.lb.configure(text="Abrindo o instalador... o Cortador Play vai fechar e abrir atualizado.")
+        try:
+            if sys.platform == "win32":
+                os.startfile(arq)
+        finally:
+            self.after(1500, self.app.destroy)
+
+
 class App(ctk.CTk):
     def __init__(self):
         super().__init__()
@@ -433,17 +542,11 @@ class App(ctk.CTk):
     def checar_atualizacao(self):
         def job():
             try:
-                r = cc.checar_atualizacao()
+                info = cc.checar_atualizacao()
             except Exception:
                 return
-            if r:
-                nova, link = r
-                def perguntar():
-                    if messagebox.askyesno("Cortador Play", f"Tem uma versão nova do Cortador Play: v{nova}\n"
-                                                            f"(você está na v{cc.VERSAO}).\n\nQuer baixar agora?"):
-                        import webbrowser
-                        webbrowser.open(link)
-                self.after(0, perguntar)
+            if info:
+                self.after(0, lambda: JanelaAtualizacao(self, info))
         threading.Thread(target=job, daemon=True).start()
 
     def escolher(self):

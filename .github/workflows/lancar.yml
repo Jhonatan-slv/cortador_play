@@ -43,9 +43,4 @@ jobs:
           target_commitish: ${{ github.sha }}
           make_latest: true
           files: Instalador/Instalar_CortadorPlay.exe
-          body: |
-            ## Cortador Play
-            Cortes verticais (1080x1920) para Shorts, TikTok e Reels.
-
-            **Como instalar:** baixe o `Instalar_CortadorPlay.exe` abaixo e abra.
-            Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações → Executar assim mesmo** (o app não tem assinatura digital paga).
+          body_path: NOVIDADES.md
