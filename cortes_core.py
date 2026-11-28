@@ -316,21 +316,40 @@ def montar(entrada, inicio, fim, saida, op, tmp, previa=False, enc="libx264"):
                     f"[{rotulo_out}b]scale={W}:{HT}:force_original_aspect_ratio=decrease[{rotulo_out}d];"
                     f"[{rotulo_out}c][{rotulo_out}d]overlay=(W-w)/2:(H-h)/2[{rotulo_out}]")
         if usa_personagem:
-            arq = {k: os.path.join(pp, f"{k}.png") for k in ("fechada", "aberta", "piscando")}
+            # imagens do mesmo tamanho (a de boca fechada manda) numa sequência com os tempos de cada uma
+            base = Image.open(os.path.join(pp, "fechada.png")).convert("RGBA")
             for k in ("fechada", "aberta", "piscando"):
-                cmd += ["-loop", "1", "-framerate", "30", "-t", f"{dur:.3f}", "-i", arq[k]]
-            i_f, i_a, i_p = n, n + 1, n + 2
-            n += 3
+                im = Image.open(os.path.join(pp, f"{k}.png")).convert("RGBA")
+                if im.size != base.size:
+                    im = im.resize(base.size, Image.LANCZOS)
+                im.save(os.path.join(tmp, f"p_{k}.png"))
             boca = intervalos_boca(entrada, inicio, dur)
             piscas = [(t, t + 0.15) for t in np.arange(1.5, dur, 3.7)]
             piscas = [(a, b) for a, b in piscas if not any(x < b and a < y for x, y in boca)]
+            passo = 0.04
+            estados = []
+            for i in range(int(np.ceil(dur / passo))):
+                t = i * passo
+                k = ("aberta" if any(x <= t < y for x, y in boca) else
+                     "piscando" if any(x <= t < y for x, y in piscas) else "fechada")
+                if estados and estados[-1][0] == k:
+                    estados[-1][1] += passo
+                else:
+                    estados.append([k, passo])
+            linhas = []
+            for k, d in estados:
+                linhas += [f"file 'p_{k}.png'", f"duration {d:.3f}"]
+            linhas.append(f"file 'p_{estados[-1][0]}.png'")
+            with open(os.path.join(tmp, "personagem.txt"), "w", encoding="utf-8") as f:
+                f.write("\n".join(linhas) + "\n")
+            cmd += ["-f", "concat", "-safe", "0", "-i", os.path.join(tmp, "personagem.txt")]
+            i_p = n
+            n += 1
             # fundo: o próprio vídeo desfocado; o personagem (com ou sem transparência) por cima, inteiro
             fc.append(f"[g1]scale={W}:{HT}:force_original_aspect_ratio=increase,crop={W}:{HT},boxblur=20:2,"
-                      f"eq=brightness=-0.15,split=3[bg0][bg1][bg2]")
-            prep = f"scale={W}:{HT}:force_original_aspect_ratio=decrease"
-            for k, (i_img, lab) in enumerate(((i_f, "cf"), (i_a, "ca"), (i_p, "cp"))):
-                fc.append(f"[{i_img}:v]{prep},format=rgba[{lab}i];[bg{k}][{lab}i]overlay=(W-w)/2:H-h:shortest=1[{lab}]")
-            fc.append(f"[cf][ca]overlay=0:0:enable='{_enable(boca)}'[pb];[pb][cp]overlay=0:0:enable='{_enable(piscas)}'[baixo]")
+                      f"eq=brightness=-0.15[pbg]")
+            fc.append(f"[{i_p}:v]fps=30,scale={W}:{HT}:force_original_aspect_ratio=decrease,format=rgba[pimg];"
+                      f"[pbg][pimg]overlay=(W-w)/2:H-h:eof_action=repeat[baixo]")
         elif fonte == "camera":
             fx, fy, fw, fh = cam
             fc.append(f"[g1]crop=w='iw*{fw:.4f}':h='ih*{fh:.4f}':x='iw*{fx:.4f}':y='ih*{fy:.4f}'[cam]")
@@ -582,7 +601,7 @@ def detectar_camera(path, total, pular_ini=0, pular_fim=0, n=28, progresso=None)
 
 
 # ---------------------------------------------------------------- atualização
-VERSAO = "1.4"
+VERSAO = "1.5"
 REPO = "Jhonatan-slv/cortador_play"
 
 
