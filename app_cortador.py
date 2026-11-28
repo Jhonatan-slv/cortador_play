@@ -43,9 +43,6 @@ TEMAS = {
     "Synthwave":   dict(PINK="#ff4d8d", PINK_H="#d93a73", CYAN="#ff9f43", CYAN_H="#e0852c", YEL="#ffd166", BG="#1a1530",
                         CARD="#241d3f", FUNDO2="#120e24", PAINEL="#1f1938", BTN="#3a2f5e", BTN_H="#4a3c75", BORDA="#5c4c8c",
                         HOVER2="#2c2450", TXT="#e6dcff", SUB="#a397c9", SUB2="#bcb0df", TITULO="#ffffff", MODO="dark"),
-    "Claro":       dict(PINK="#13a088", PINK_H="#0f8572", CYAN="#0ea5e9", CYAN_H="#0b86bd", YEL="#f59e0b", BG="#eef1f4",
-                        CARD="#ffffff", FUNDO2="#e2e7ec", PAINEL="#f4f6f8", BTN="#dfe5eb", BTN_H="#cfd7df", BORDA="#c3ccd6",
-                        HOVER2="#e9edf1", TXT="#2b3440", SUB="#6b7785", SUB2="#556170", TITULO="#111827", MODO="light"),
 }
 PERIGO, PERIGO_H = "#5a2030", "#7a2a40"
 PW, PH = 252, 448  # tamanho da prévia/player (9:16)
@@ -60,6 +57,23 @@ def ler_config():
         return {}
 
 
+PREF_PADRAO = {"leg_tam": "M", "leg_pos": "auto", "leg_cor": "#FFD21E", "normalizar": True,
+               "marca_on": False, "marca_arquivo": "", "marca_pos": "cima_dir", "marca_opac": 0.8, "marca_tam": 0.16,
+               "res": 1080, "fps": 30, "nome": "{tipo}_{n}"}
+
+
+def prefs():
+    p = dict(PREF_PADRAO)
+    p.update(ler_config().get("pref", {}))
+    return p
+
+
+def salvar_pref(**kw):
+    p = ler_config().get("pref", {})
+    p.update(kw)
+    salvar_config(pref=p)
+
+
 def salvar_config(**kw):
     c = ler_config()
     c.update(kw)
@@ -70,10 +84,44 @@ def salvar_config(**kw):
     except Exception:
         pass
 
+def _misturar(c1, c2, f):
+    a_ = [int(c1[i:i + 2], 16) for i in (1, 3, 5)]
+    b_ = [int(c2[i:i + 2], 16) for i in (1, 3, 5)]
+    return "#" + "".join(f"{round(x + (y - x) * f):02x}" for x, y in zip(a_, b_))
+
+
+def versao_clara(t):
+    """Gera a versão clara de um tema escuro, mantendo as cores de destaque."""
+    c = dict(t)
+    esc = lambda cor, f: _misturar(cor, "#000000", f)
+    for k in ("PINK", "CYAN", "YEL"):
+        c[k] = esc(t[k], 0.18 if k != "YEL" else 0.30)
+    c["PINK_H"], c["CYAN_H"] = esc(t["PINK"], 0.32), esc(t["CYAN"], 0.32)
+    base = t["PINK"]
+    c.update(BG=_misturar("#ffffff", base, 0.07), CARD="#ffffff", FUNDO2=_misturar("#ffffff", base, 0.13),
+             PAINEL=_misturar("#ffffff", base, 0.04), BTN=_misturar("#ffffff", base, 0.16), BTN_H=_misturar("#ffffff", base, 0.25),
+             BORDA=_misturar("#ffffff", base, 0.35), HOVER2=_misturar("#ffffff", base, 0.10),
+             TXT=_misturar("#2b3440", base, 0.15), SUB="#6b7785", SUB2="#556170", TITULO="#141824", MODO="light")
+    return c
+
+
+def sistema_claro():
+    if sys.platform != "win32":
+        return False
+    try:
+        import winreg
+        k = winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize")
+        return winreg.QueryValueEx(k, "AppsUseLightTheme")[0] == 1
+    except Exception:
+        return False
+
+
 TEMA = ler_config().get("tema", "Neon Jhow")
 if TEMA not in TEMAS:
     TEMA = "Neon Jhow"
-globals().update(TEMAS[TEMA])
+MODO_ESCOLHIDO = ler_config().get("modo", "escuro")   # escuro / claro / sistema
+_claro = MODO_ESCOLHIDO == "claro" or (MODO_ESCOLHIDO == "sistema" and sistema_claro())
+globals().update(versao_clara(TEMAS[TEMA]) if _claro else TEMAS[TEMA])
 TXT_CIANO = "#ffffff" if MODO == "light" else BG   # texto em cima dos botões de destaque claros
 
 ctk.set_appearance_mode(MODO)
@@ -97,7 +145,7 @@ class JanelaConfig(ctk.CTkToplevel):
         self.configure(fg_color=BG)
         self.resizable(False, False)
         app.update_idletasks()
-        w, h = 760, 560
+        w, h = 900, 600
         x = app.winfo_rootx() + (app.winfo_width() - w) // 2
         y = app.winfo_rooty() + (app.winfo_height() - h) // 3
         self.geometry(f"{w}x{h}+{max(0, x)}+{max(0, y)}")
@@ -108,21 +156,173 @@ class JanelaConfig(ctk.CTkToplevel):
         self.abas = ctk.CTkTabview(self, fg_color=CARD, segmented_button_selected_color=PINK,
                                    segmented_button_selected_hover_color=PINK_H, corner_radius=14)
         self.abas.pack(fill="both", expand=True, padx=16, pady=(6, 16))
-        for nome in ("🎨 Tema", "📁 Pasta dos cortes", "🧑 Personagem", "ℹ Sobre"):
+        for nome in ("🎨 Tema", "💬 Legendas", "🔊 Áudio", "💧 Marca d'água", "📤 Exportação", "📁 Pasta",
+                     "🧑 Personagem", "ℹ Sobre"):
             self.abas.add(nome)
+        self.p = prefs()
+        self._aba_legendas(self.abas.tab("💬 Legendas"))
+        self._aba_audio(self.abas.tab("🔊 Áudio"))
+        self._aba_marca(self.abas.tab("💧 Marca d'água"))
+        self._aba_export(self.abas.tab("📤 Exportação"))
         self._aba_tema(self.abas.tab("🎨 Tema"))
-        self._aba_pasta(self.abas.tab("📁 Pasta dos cortes"))
+        self._aba_pasta(self.abas.tab("📁 Pasta"))
         self._aba_personagem(self.abas.tab("🧑 Personagem"))
         self._aba_sobre(self.abas.tab("ℹ Sobre"))
-        alvo = {"Tema": "🎨 Tema", "Pasta": "📁 Pasta dos cortes", "Personagem": "🧑 Personagem"}.get(aba, "🎨 Tema")
+        alvo = {"Tema": "🎨 Tema", "Pasta": "📁 Pasta", "Personagem": "🧑 Personagem", "Legendas": "💬 Legendas",
+                "Marca": "💧 Marca d'água", "Exportacao": "📤 Exportação"}.get(aba, "🎨 Tema")
         self.abas.set(alvo)
+
+    # ---- helpers de opções
+    def _titulo(self, f, t, sub=None):
+        ctk.CTkLabel(f, text=t, font=ctk.CTkFont(size=16, weight="bold"), text_color=TITULO).pack(anchor="w", padx=10, pady=(14, 2))
+        if sub:
+            ctk.CTkLabel(f, text=sub, text_color=SUB, justify="left", wraplength=780).pack(anchor="w", padx=10)
+
+    def _escolha(self, f, rotulo, chave, opcoes, nomes=None):
+        l = ctk.CTkFrame(f, fg_color="transparent")
+        l.pack(anchor="w", padx=10, pady=8)
+        ctk.CTkLabel(l, text=rotulo, text_color=TXT, width=180, anchor="w").pack(side="left")
+        nomes = nomes or [str(o) for o in opcoes]
+        seg = ctk.CTkSegmentedButton(l, values=nomes, selected_color=PINK, selected_hover_color=PINK_H,
+                                     command=lambda v: salvar_pref(**{chave: opcoes[nomes.index(v)]}))
+        atual = self.p.get(chave)
+        seg.set(nomes[opcoes.index(atual)] if atual in opcoes else nomes[0])
+        seg.pack(side="left")
+        return seg
+
+    # ---- legendas
+    def _aba_legendas(self, f):
+        self._titulo(f, "Estilo das legendas automáticas",
+                     "Vale quando a opção 'Legendas automáticas' estiver ligada na tela principal.")
+        self._escolha(f, "Tamanho da letra", "leg_tam", ["P", "M", "G"], ["Pequena", "Média", "Grande"])
+        self._escolha(f, "Posição na tela", "leg_pos", ["auto", "alta", "meio", "baixa"], ["Automática", "Alta", "Meio", "Baixa"])
+        ctk.CTkLabel(f, text="Dica: 'Baixa' fica acima dos botões do TikTok/Reels, sem ficar escondida.",
+                     text_color=SUB).pack(anchor="w", padx=10)
+        l = ctk.CTkFrame(f, fg_color="transparent")
+        l.pack(anchor="w", padx=10, pady=10)
+        ctk.CTkLabel(l, text="Cor da palavra falada", text_color=TXT, width=180, anchor="w").pack(side="left")
+        cores = ["#FFD21E", "#00E6FF", "#FF3CC8", "#3DDC84", "#FF6A3D", "#FFFFFF"]
+        self.bts_cor = []
+        for c in cores:
+            b = ctk.CTkButton(l, text="", width=34, height=34, corner_radius=17, fg_color=c, hover_color=c,
+                              border_width=3, border_color=TITULO if self.p["leg_cor"].upper() == c else BG,
+                              command=lambda c=c: self._cor(c))
+            b.pack(side="left", padx=4)
+            self.bts_cor.append((c, b))
+
+    def _cor(self, c):
+        salvar_pref(leg_cor=c)
+        for cc_, b in self.bts_cor:
+            b.configure(border_color=TITULO if cc_ == c else BG)
+
+    # ---- áudio
+    def _aba_audio(self, f):
+        self._titulo(f, "Áudio dos cortes")
+        v = ctk.BooleanVar(value=self.p["normalizar"])
+        ctk.CTkSwitch(f, text="Normalizar o volume (nenhum corte sai estourado ou baixinho)", variable=v,
+                      progress_color=PINK, command=lambda: salvar_pref(normalizar=v.get())).pack(anchor="w", padx=10, pady=10)
+        ctk.CTkLabel(f, text="Deixa todos os cortes no volume padrão das redes sociais.", text_color=SUB).pack(anchor="w", padx=10)
+
+    # ---- marca d'água
+    def _aba_marca(self, f):
+        self._titulo(f, "Marca d'água", "Coloque seu logo ou @ nos cortes. Fica salvo pra todos os próximos.")
+        self.v_marca = ctk.BooleanVar(value=self.p["marca_on"])
+        seg = ctk.CTkSegmentedButton(f, values=["Sem marca d'água", "Com marca d'água"], selected_color=PINK,
+                                     selected_hover_color=PINK_H, command=self._marca_onoff)
+        seg.set("Com marca d'água" if self.p["marca_on"] else "Sem marca d'água")
+        seg.pack(anchor="w", padx=10, pady=10)
+        self.box_m = ctk.CTkFrame(f, fg_color="transparent")
+        l = ctk.CTkFrame(self.box_m, fg_color="transparent")
+        l.pack(anchor="w", pady=4)
+        self.thumb_m = ctk.CTkLabel(l, text="", width=70, height=70, fg_color=FUNDO2, corner_radius=8)
+        self.thumb_m.pack(side="left")
+        ctk.CTkButton(l, text="🖼  Escolher imagem (PNG)", fg_color=PINK, hover_color=PINK_H,
+                      command=self._escolher_marca).pack(side="left", padx=10)
+        self._mostrar_marca()
+        cantos = ["cima_esq", "cima_dir", "baixo_esq", "baixo_dir"]
+        self._escolha(self.box_m, "Posição", "marca_pos", cantos, ["↖ Cima esq.", "↗ Cima dir.", "↙ Baixo esq.", "↘ Baixo dir."])
+        for rot, chave, a_, b_ in (("Transparência", "marca_opac", 0.2, 1.0), ("Tamanho", "marca_tam", 0.08, 0.35)):
+            l = ctk.CTkFrame(self.box_m, fg_color="transparent")
+            l.pack(anchor="w", pady=6)
+            ctk.CTkLabel(l, text=rot, text_color=TXT, width=180, anchor="w").pack(side="left")
+            s_ = ctk.CTkSlider(l, from_=a_, to=b_, width=260, progress_color=PINK, button_color=PINK)
+            s_.set(self.p[chave])
+            s_.bind("<ButtonRelease-1>", lambda e, k=chave, w=s_: salvar_pref(**{k: round(w.get(), 2)}))
+            s_.pack(side="left")
+        if self.p["marca_on"]:
+            self.box_m.pack(anchor="w", padx=10, fill="x")
+
+    def _marca_onoff(self, v):
+        on = v == "Com marca d'água"
+        salvar_pref(marca_on=on)
+        if on:
+            self.box_m.pack(anchor="w", padx=10, fill="x")
+            if not prefs()["marca_arquivo"]:
+                self._escolher_marca()
+        else:
+            self.box_m.pack_forget()
+
+    def _escolher_marca(self):
+        p = filedialog.askopenfilename(title="Imagem da marca d'água", filetypes=[("Imagens", "*.png *.jpg *.jpeg *.webp")])
+        self.lift()
+        if not p:
+            return
+        dest_dir = os.path.join(os.path.dirname(CONFIG), "marca")
+        os.makedirs(dest_dir, exist_ok=True)
+        dest = os.path.join(dest_dir, "marca.png")
+        try:
+            im = Image.open(p).convert("RGBA")
+            im.thumbnail((800, 800), Image.LANCZOS)
+            im.save(dest)
+        except Exception as e:
+            return messagebox.showerror("Cortador Play", f"Não consegui usar essa imagem:\n{e}")
+        salvar_pref(marca_arquivo=dest)
+        self._mostrar_marca()
+
+    def _mostrar_marca(self):
+        arq = prefs()["marca_arquivo"]
+        if arq and os.path.exists(arq):
+            im = Image.open(arq)
+            im.load()
+            im.thumbnail((64, 64))
+            self.thumb_m.configure(image=ctk.CTkImage(im, size=im.size), text="")
+        else:
+            self.thumb_m.configure(image=None, text="sem\nimagem", text_color=SUB)
+
+    # ---- exportação
+    def _aba_export(self, f):
+        self._titulo(f, "Exportação")
+        self._escolha(f, "Qualidade", "res", [1080, 720], ["1080x1920 (Full HD)", "720x1280 (mais leve)"])
+        self._escolha(f, "Quadros por segundo", "fps", [30, 60], ["30 fps", "60 fps"])
+        l = ctk.CTkFrame(f, fg_color="transparent")
+        l.pack(anchor="w", padx=10, pady=10)
+        ctk.CTkLabel(l, text="Nome dos arquivos", text_color=TXT, width=180, anchor="w").pack(side="left")
+        e = ctk.CTkEntry(l, width=300)
+        e.insert(0, self.p["nome"])
+        e.pack(side="left")
+        e.bind("<FocusOut>", lambda ev: salvar_pref(nome=e.get().strip() or "{tipo}_{n}"))
+        e.bind("<KeyRelease>", lambda ev: salvar_pref(nome=e.get().strip() or "{tipo}_{n}"))
+        ctk.CTkLabel(f, text="Use: {video} = nome do vídeo • {tipo} = parte/momento • {n} = número • {data} = data de hoje\n"
+                             "Exemplo: {video}_corte_{n}  →  Gameplay_corte_01.mp4",
+                     text_color=SUB, justify="left").pack(anchor="w", padx=10)
 
     # ---- tema
     def _aba_tema(self, f):
-        ctk.CTkLabel(f, text="Escolha as cores do app. Ele reinicia rapidinho pra aplicar.", text_color=SUB).pack(anchor="w", padx=6)
+        l = ctk.CTkFrame(f, fg_color="transparent")
+        l.pack(anchor="w", padx=6, pady=(4, 6))
+        ctk.CTkLabel(l, text="Modo:", text_color=TITULO, font=ctk.CTkFont(size=14, weight="bold")).pack(side="left", padx=(0, 10))
+        nomes = {"escuro": "🌙 Escuro", "claro": "☀ Claro", "sistema": "💻 Igual ao Windows"}
+        seg = ctk.CTkSegmentedButton(l, values=list(nomes.values()), selected_color=PINK, selected_hover_color=PINK_H,
+                                     command=lambda v: self.aplicar_modo([k for k, n in nomes.items() if n == v][0]))
+        seg.set(nomes.get(MODO_ESCOLHIDO, nomes["escuro"]))
+        seg.pack(side="left")
+        ctk.CTkLabel(f, text="Escolha as cores do app (cada tema tem versão escura e clara). Ele reinicia rapidinho pra aplicar.",
+                     text_color=SUB).pack(anchor="w", padx=6)
         grade = ctk.CTkScrollableFrame(f, fg_color="transparent", height=360)
         grade.pack(fill="both", expand=True, pady=(6, 0))
         for i, (nome, t) in enumerate(TEMAS.items()):
+            if _claro:
+                t = versao_clara(t)
             atual = nome == TEMA
             card = ctk.CTkFrame(grade, fg_color=t["CARD"], corner_radius=12, width=160, height=128,
                                 border_width=3 if atual else 1, border_color=t["PINK"] if atual else t["BORDA"])
@@ -138,6 +338,13 @@ class JanelaConfig(ctk.CTkToplevel):
                           fg_color=t["PINK"], hover_color=t["PINK_H"], text_color="#ffffff",
                           state="disabled" if atual else "normal",
                           command=lambda n=nome: self.aplicar_tema(n)).pack(pady=(4, 0))
+
+    def aplicar_modo(self, modo):
+        if modo == MODO_ESCOLHIDO:
+            return
+        salvar_config(modo=modo)
+        self.destroy()
+        self.app.reiniciar()
 
     def aplicar_tema(self, nome):
         salvar_config(tema=nome)
@@ -233,6 +440,14 @@ class JanelaConfig(ctk.CTkToplevel):
                       command=lambda: __import__("webbrowser").open(cc.SITE)).pack(side="left", padx=8)
         self.lb_upd = ctk.CTkLabel(f, text="", text_color=SUB)
         self.lb_upd.pack(anchor="w", padx=10)
+        ctk.CTkButton(f, text="🧹  Limpar arquivos temporários", fg_color=BTN, hover_color=BTN_H, text_color=TITULO,
+                      command=self.limpar).pack(anchor="w", padx=10, pady=(18, 4))
+        self.lb_limpo = ctk.CTkLabel(f, text="Apaga prévias antigas e libera espaço no disco.", text_color=SUB)
+        self.lb_limpo.pack(anchor="w", padx=10)
+
+    def limpar(self):
+        mb = cc.limpar_temporarios(manter=(self.app.tmpdir,))
+        self.lb_limpo.configure(text=f"✅ Pronto! {mb:.0f} MB liberados.")
 
     def procurar(self):
         self.lb_upd.configure(text="Procurando...")
@@ -618,6 +833,7 @@ class App(ctk.CTk):
         return {"layout": self.layout.get(), "zoom": self.zoom.get() / 100, "barra": self.barra_on.get(),
                 "fonte_baixo": {"Câmera automática": "camera", "Canto do vídeo": "canto"}.get(self.baixo.get(), "personagem"),
                 "cam_box": self.cam_box if self.cam_video == self.video else None,
+                **self._opcoes_pref(),
                 "canto": self.canto.get(), "canto_tam": self.ctam.get() / 100}
 
     def mudou_modo(self, _=None):
@@ -1144,7 +1360,7 @@ class App(ctk.CTk):
                     if legendas:
                         self.status(f"Escrevendo legendas {base_txt}...", k / len(escolhidos))
                         op["palavras"] = self.legendador.palavras(self.video, s["inicio"], s["fim"] - s["inicio"])
-                    saida = os.path.join(pasta, f"{prefixo}_{i:02d}.mp4")
+                    saida = os.path.join(pasta, self._nome_arquivo(prefixo, i))
                     tot = len(escolhidos)
 
                     def prog(f, k=k, base_txt=base_txt):
@@ -1165,6 +1381,24 @@ class App(ctk.CTk):
             finally:
                 self.after(0, lambda: self._travar(False))
         threading.Thread(target=job, daemon=True).start()
+
+    def _opcoes_pref(self):
+        p = prefs()
+        o = {k: p[k] for k in ("leg_tam", "leg_pos", "leg_cor", "normalizar", "res", "fps")}
+        if p["marca_on"] and p["marca_arquivo"] and os.path.exists(p["marca_arquivo"]):
+            o["marca"] = {"arquivo": p["marca_arquivo"], "pos": p["marca_pos"], "opac": p["marca_opac"], "tam": p["marca_tam"]}
+        return o
+
+    def _nome_arquivo(self, tipo, n):
+        modelo = prefs().get("nome") or "{tipo}_{n}"
+        video = os.path.splitext(os.path.basename(self.video))[0]
+        video = "".join(c for c in video if c not in '\\/:*?"<>|').strip()[:60] or "video"
+        try:
+            nome = modelo.format(video=video, tipo=tipo, n=f"{n:02d}", data=time.strftime("%Y-%m-%d"))
+        except Exception:
+            nome = f"{tipo}_{n:02d}"
+        nome = "".join(c for c in nome if c not in '\\/:*?"<>|').strip() or f"{tipo}_{n:02d}"
+        return nome + ".mp4"
 
     def reiniciar(self):
         """Fecha e abre o app de novo (pra aplicar o tema)."""

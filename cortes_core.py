@@ -200,13 +200,16 @@ def _ass_tempo(t):
     return f"{int(h)}:{int(m):02d}:{s:05.2f}"
 
 
-def escrever_ass(palavras, path, y):
+def escrever_ass(palavras, path, y, tam=92, cor="#FFD21E"):
+    cor = cor.lstrip("#")
+    cor_ass = f"&H{cor[4:6]}{cor[2:4]}{cor[0:2]}&".upper()
     cab = ("[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 0\n\n"
            "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
            "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, "
            "MarginL, MarginR, MarginV, Encoding\n"
-           "Style: L,Arial Black,92,&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,7,3,5,60,60,0,1\n\n"
+           "Style: L,Arial Black,{tam},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,7,3,5,60,60,0,1\n\n"
            "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
+    cab = cab.replace("{tam}", str(int(tam)))
     grupos, g = [], []
     for w in palavras:
         if g and (len(g) >= 3 or w[0] - g[0][0] > 1.4 or w[0] - g[-1][1] > 0.6):
@@ -219,7 +222,7 @@ def escrever_ass(palavras, path, y):
     for g in grupos:
         for k, (a, b, _) in enumerate(g):
             fim = g[k + 1][0] if k + 1 < len(g) else b + 0.25
-            txt = " ".join((r"{\c&H1ED2FF&}" + p.upper() + r"{\c&HFFFFFF&}") if j == k else p.upper()
+            txt = " ".join(("{\\c" + cor_ass + "}" + p.upper() + r"{\c&HFFFFFF&}") if j == k else p.upper()
                            for j, (_, _, p) in enumerate(g))
             linhas.append(f"Dialogue: 0,{_ass_tempo(a)},{_ass_tempo(fim)},L,,0,0,0,,{{\\pos(540,{y})}}{txt}")
     with open(path, "w", encoding="utf-8") as f:
@@ -379,12 +382,32 @@ def montar(entrada, inicio, fim, saida, op, tmp, previa=False, enc="libx264"):
         fc.append(f"[{ult}][{n}:v]overlay=x='-w+w*t/{dur:.3f}':y=0:eval=frame:shortest=1[v_b]")
         n += 1
         ult = "v_b"
+    if op.get("marca") and op["marca"].get("arquivo") and os.path.exists(op["marca"]["arquivo"]):
+        m = op["marca"]
+        cmd += ["-loop", "1", "-framerate", "30", "-t", f"{dur:.3f}", "-i", m["arquivo"]]
+        mw = max(16, int(W * float(m.get("tam", 0.18))) // 2 * 2)
+        mg = int(W * 0.035)
+        px = {"esq": f"{mg}", "dir": f"W-w-{mg}"}
+        py = {"cima": f"{mg + int(H * 0.02)}", "baixo": f"H-h-{int(H * 0.16)}"}
+        canto = m.get("pos", "cima_dir").split("_")
+        fc.append(f"[{n}:v]scale={mw}:-1,format=rgba,colorchannelmixer=aa={float(m.get('opac', 0.8)):.2f}[wm];"
+                  f"[{ult}][wm]overlay={px.get(canto[1], px['dir'])}:{py.get(canto[0], py['cima'])}:shortest=1[v_m]")
+        n += 1
+        ult = "v_m"
     if op.get("palavras") and not previa:
-        escrever_ass(op["palavras"], os.path.join(tmp, "leg.ass"), y_leg)
+        pos = op.get("leg_pos", "auto")
+        y_final = {"alta": int(H * 0.27), "meio": int(H * 0.5), "baixa": int(H * 0.70)}.get(pos, y_leg)
+        escrever_ass(op["palavras"], os.path.join(tmp, "leg.ass"), y_final,
+                     {"P": 72, "M": 92, "G": 116}.get(op.get("leg_tam", "M"), 92), op.get("leg_cor", "#FFD21E"))
         fc.append(f"[{ult}]ass=leg.ass[v_l]")
         ult = "v_l"
-    cmd += ["-t", f"{dur:.3f}", "-filter_complex", ";".join(fc), "-map", f"[{ult}]", "-map", "0:a?",
-            *_args_video(enc, previa), "-pix_fmt", "yuv420p", "-r", "30",
+    if not previa and op.get("res") == 720:
+        fc.append(f"[{ult}]scale=720:1280[v_r]")
+        ult = "v_r"
+    fps = "30" if previa else str(op.get("fps", 30))
+    audio = ["-af", "loudnorm=I=-14:TP=-1.5:LRA=11"] if op.get("normalizar") and not previa else []
+    cmd += ["-t", f"{dur:.3f}", "-filter_complex", ";".join(fc), "-map", f"[{ult}]", "-map", "0:a?", *audio,
+            *_args_video(enc, previa), "-pix_fmt", "yuv420p", "-r", fps,
             "-c:a", "aac", "-b:a", "160k", "-movflags", "+faststart", saida]
     return cmd
 
@@ -601,7 +624,7 @@ def detectar_camera(path, total, pular_ini=0, pular_fim=0, n=28, progresso=None)
 
 
 # ---------------------------------------------------------------- atualização
-VERSAO = "1.8"
+VERSAO = "1.9"
 REPO = "Jhonatan-slv/cortador_play"
 
 
@@ -655,3 +678,26 @@ def baixar_instalador(url, progresso=None, parar=None):
                 progresso(feito / total, feito, total)
     os.replace(destino + ".part", destino)
     return destino
+
+
+def limpar_temporarios(manter=()):
+    """Apaga prévias e arquivos temporários antigos do Cortador. Retorna MB liberados."""
+    import glob
+    import shutil
+    base = tempfile.gettempdir()
+    total = 0
+    for padrao in ("corte_*", "prev_*", "cortador_*", "Instalar_CortadorPlay_nova.exe*"):
+        for p in glob.glob(os.path.join(base, padrao)):
+            if any(os.path.abspath(p) == os.path.abspath(m) for m in manter):
+                continue
+            try:
+                if os.path.isdir(p):
+                    for r, _, fs in os.walk(p):
+                        total += sum(os.path.getsize(os.path.join(r, f)) for f in fs)
+                    shutil.rmtree(p, ignore_errors=True)
+                else:
+                    total += os.path.getsize(p)
+                    os.remove(p)
+            except Exception:
+                pass
+    return total / 1048576
