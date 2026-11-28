@@ -201,16 +201,16 @@ def _ass_tempo(t):
     return f"{int(h)}:{int(m):02d}:{s:05.2f}"
 
 
-def escrever_ass(palavras, path, y, tam=92, cor="#FFD21E"):
+def escrever_ass(palavras, path, y, tam=92, cor="#FFD21E", fonte="Arial Black"):
     cor = cor.lstrip("#")
     cor_ass = f"&H{cor[4:6]}{cor[2:4]}{cor[0:2]}&".upper()
     cab = ("[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 0\n\n"
            "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
            "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, "
            "MarginL, MarginR, MarginV, Encoding\n"
-           "Style: L,Arial Black,{tam},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,7,3,5,60,60,0,1\n\n"
+           "Style: L,{fonte},{tam},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,7,3,5,60,60,0,1\n\n"
            "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
-    cab = cab.replace("{tam}", str(int(tam)))
+    cab = cab.replace("{tam}", str(int(tam))).replace("{fonte}", fonte or "Arial Black")
     # palavras em ordem e sem uma começar antes da anterior terminar
     pal = []
     for a_, b_, p in sorted(palavras, key=lambda w: w[0]):
@@ -332,19 +332,22 @@ def montar(entrada, inicio, fim, saida, op, tmp, previa=False, enc="libx264"):
     W, H = (540, 960) if previa else (1080, 1920)   # prévia em tamanho menor = bem mais leve
     """Monta o comando ffmpeg. op: layout, zoom, etiqueta, barra, palavras, fonte_baixo, canto, canto_tam."""
     dur = fim - inicio
-    z = max(1.0, op.get("zoom", 1.0))
+    z = min(1.5, max(0.1, op.get("zoom", 1.0)))       # zoom do vídeo: 10% a 150%
+    zc = min(1.5, max(0.1, op.get("zoom_cam", 1.0)))  # zoom da câmera/personagem: 10% a 150%
     lay = op.get("layout", "blur")
     cmd = [FF, "-y", "-v", "error", *threads_ffmpeg(previa), "-ss", f"{inicio:.3f}", "-i", entrada]
     n = 1
     fc = []
     y_leg = 1380
     if lay == "cheia":
-        hh = int(H * z) // 2 * 2
-        fc.append(f"[0:v]scale=-2:{hh},crop={W}:{H}[v]")
+        hh = max(2, int(H * z) // 2 * 2)
+        fc.append(f"[0:v]split=2[a][b];"
+                  f"[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=25:2,eq=brightness=-0.10[bg];"
+                  f"[b]scale=-2:{hh},crop='min(iw,{W})':'min(ih,{H})'[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2[v]")
         y_leg = 1350
     elif lay == "dividida":
         HT = H // 2
-        ww = int(W * z) // 2 * 2
+        ww = max(2, int(W * z) // 2 * 2)
         pp = pasta_personagem()
         fonte = op.get("fonte_baixo", "camera")
         usa_personagem = fonte == "personagem" and pp
@@ -361,7 +364,8 @@ def montar(entrada, inicio, fim, saida, op, tmp, previa=False, enc="libx264"):
             # mostra a região inteira, sem cortar, com o mesmo fundo desfocado atrás
             return (f"[{rotulo_in}]split=2[{rotulo_out}a][{rotulo_out}b];"
                     f"[{rotulo_out}a]scale={W}:{HT}:force_original_aspect_ratio=increase,crop={W}:{HT},boxblur=20:2,eq=brightness=-0.12[{rotulo_out}c];"
-                    f"[{rotulo_out}b]scale={W}:{HT}:force_original_aspect_ratio=decrease[{rotulo_out}d];"
+                    f"[{rotulo_out}b]scale={max(2, int(W * zc))}:{max(2, int(HT * zc))}:force_original_aspect_ratio=decrease,"
+                    f"crop='min(iw,{W})':'min(ih,{HT})'[{rotulo_out}d];"
                     f"[{rotulo_out}c][{rotulo_out}d]overlay=(W-w)/2:(H-h)/2[{rotulo_out}]")
         if usa_personagem:
             # imagens do mesmo tamanho (a de boca fechada manda) numa sequência com os tempos de cada uma
@@ -396,7 +400,8 @@ def montar(entrada, inicio, fim, saida, op, tmp, previa=False, enc="libx264"):
             # fundo: o próprio vídeo desfocado; o personagem (com ou sem transparência) por cima, inteiro
             fc.append(f"[g1]scale={W}:{HT}:force_original_aspect_ratio=increase,crop={W}:{HT},boxblur=20:2,"
                       f"eq=brightness=-0.15[pbg]")
-            fc.append(f"[{i_p}:v]fps=30,scale={W}:{HT}:force_original_aspect_ratio=decrease,format=rgba[pimg];"
+            fc.append(f"[{i_p}:v]fps=30,scale={max(2, int(W * zc))}:{max(2, int(HT * zc))}:force_original_aspect_ratio=decrease,"
+                      f"crop='min(iw,{W})':'min(ih,{HT})',format=rgba[pimg];"
                       f"[pbg][pimg]overlay=(W-w)/2:H-h:eof_action=repeat[baixo]")
         elif fonte == "camera":
             fx, fy, fw, fh = cam
@@ -410,10 +415,10 @@ def montar(entrada, inicio, fim, saida, op, tmp, previa=False, enc="libx264"):
         fc.append(f"[topo][baixo]vstack,drawbox=x=0:y={HT - 5}:w={W}:h=10:color=0xFF3CC8@1:t=fill[v]")
         y_leg = 960   # coordenadas 1080x1920 da legenda (meio da tela)
     else:
-        ww = int(W * z) // 2 * 2
+        ww = max(2, int(W * z) // 2 * 2)
         fc.append(f"[0:v]split=2[a][b];"
                   f"[a]scale={W}:{H}:force_original_aspect_ratio=increase,crop={W}:{H},boxblur=25:2,eq=brightness=-0.10[bg];"
-                  f"[b]scale={ww}:-2,crop={W}:ih[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2[v]")
+                  f"[b]scale={ww}:-2,crop='min(iw,{W})':'min(ih,{H})'[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2[v]")
     ult = "v"
     if op.get("etiqueta"):
         png = os.path.join(tmp, "etq.png")
@@ -443,14 +448,23 @@ def montar(entrada, inicio, fim, saida, op, tmp, previa=False, enc="libx264"):
         pos = op.get("leg_pos", "auto")
         y_final = {"alta": int(1920 * 0.27), "meio": int(1920 * 0.5), "baixa": int(1920 * 0.70)}.get(pos, y_leg)
         escrever_ass(op["palavras"], os.path.join(tmp, "leg.ass"), y_final,
-                     {"P": 72, "M": 92, "G": 116}.get(op.get("leg_tam", "M"), 92), op.get("leg_cor", "#FFD21E"))
+                     {"P": 72, "M": 92, "G": 116}.get(op.get("leg_tam", "M"), 92), op.get("leg_cor", "#FFD21E"),
+                     op.get("leg_fonte", "Arial Black"))
         fc.append(f"[{ult}]ass=leg.ass[v_l]")
         ult = "v_l"
     if not previa and op.get("res") == 720:
         fc.append(f"[{ult}]scale=720:1280[v_r]")
         ult = "v_r"
     fps = "30" if previa else str(op.get("fps", 30))
-    audio = ["-af", "loudnorm=I=-14:TP=-1.5:LRA=11"] if op.get("normalizar") and not previa else []
+    af = []
+    if op.get("normalizar") and not previa:
+        af.append("loudnorm=I=-14:TP=-1.5:LRA=11")
+    vol = float(op.get("volume", 1.0))
+    if abs(vol - 1.0) > 0.01:
+        af.append(f"volume={vol:.2f}")
+        if vol > 1.0:
+            af.append("alimiter=limit=0.95")   # deixa mais alto sem estourar
+    audio = ["-af", ",".join(af)] if af else []
     cmd += ["-t", f"{dur:.3f}", "-filter_complex", ";".join(fc), "-map", f"[{ult}]", "-map", "0:a?", *audio,
             *_args_video(enc, previa), "-pix_fmt", "yuv420p", "-r", fps,
             "-c:a", "aac", "-b:a", "160k", *([] if previa else ["-movflags", "+faststart"]), saida]
@@ -716,7 +730,7 @@ def detectar_camera(path, total, pular_ini=0, pular_fim=0, n=28, progresso=None)
 
 
 # ---------------------------------------------------------------- atualização
-VERSAO = "1.18"
+VERSAO = "1.19"
 BETA = True
 REPO = "Jhonatan-slv/cortador_play"
 

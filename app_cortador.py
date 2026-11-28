@@ -57,7 +57,7 @@ def ler_config():
         return {}
 
 
-PREF_PADRAO = {"leg_tam": "M", "leg_pos": "auto", "leg_cor": "#FFD21E", "normalizar": True,
+PREF_PADRAO = {"leg_fonte": "Arial Black", "leg_tam": "M", "leg_pos": "auto", "leg_cor": "#FFD21E", "normalizar": True,
                "marca_on": False, "marca_arquivo": "", "marca_pos": "cima_dir", "marca_opac": 0.8, "marca_tam": 0.16,
                "res": 1080, "fps": 30, "nome": "{tipo}_{n}"}
 
@@ -235,6 +235,22 @@ class JanelaConfig(ctk.CTkToplevel):
     def _aba_legendas(self, f):
         self._titulo(f, "Estilo das legendas automáticas",
                      "Vale quando a opção 'Legendas automáticas' estiver ligada na tela principal.")
+        l = ctk.CTkFrame(f, fg_color="transparent")
+        l.pack(anchor="w", padx=10, pady=8)
+        ctk.CTkLabel(l, text="Fonte", text_color=TXT, width=180, anchor="w").pack(side="left")
+        fontes = ["Arial Black", "Impact", "Bahnschrift", "Segoe UI Black", "Verdana", "Trebuchet MS",
+                  "Comic Sans MS", "Georgia", "Tahoma", "Calibri"]
+        self.lb_amostra = ctk.CTkLabel(l, text="  ESSE CORTE É INSANO", text_color=YEL,
+                                       font=ctk.CTkFont(family=self.p["leg_fonte"], size=20))
+
+        def mudou_fonte(v):
+            salvar_pref(leg_fonte=v)
+            self.lb_amostra.configure(font=ctk.CTkFont(family=v, size=20))
+        om = ctk.CTkOptionMenu(l, values=fontes, fg_color=BTN, button_color=BTN_H, text_color=TITULO, width=180,
+                               command=mudou_fonte)
+        om.set(self.p["leg_fonte"])
+        om.pack(side="left")
+        self.lb_amostra.pack(side="left", padx=12)
         self._escolha(f, "Tamanho da letra", "leg_tam", ["P", "M", "G"], ["Pequena", "Média", "Grande"])
         self._escolha(f, "Posição na tela", "leg_pos", ["auto", "alta", "meio", "baixa"], ["Automática", "Alta", "Meio", "Baixa"])
         ctk.CTkLabel(f, text="Dica: 'Baixa' fica acima dos botões do TikTok/Reels, sem ficar escondida.",
@@ -713,7 +729,7 @@ class App(ctk.CTk):
         self.lb_qtd.pack(side="left")
         l = self._linha(c)
         ctk.CTkLabel(l, text="Duração de cada corte:").pack(side="left")
-        self.dur = ctk.CTkSegmentedButton(l, values=["15s", "30s", "60s", "90s"], command=lambda _=None: self.limpar_lista(),
+        self.dur = ctk.CTkSegmentedButton(l, values=["15s", "30s", "60s", "90s", "120s"], command=lambda _=None: self.limpar_lista(),
                                           selected_color=CYAN, selected_hover_color=CYAN_H)
         self.dur.set("15s")
         self.dur.pack(side="left", padx=8)
@@ -772,14 +788,28 @@ class App(ctk.CTk):
                                         command=self.remover_personagem)
         l = self._linha(c)
         self.lin_zoom = l
-        ctk.CTkLabel(l, text="Zoom no jogo:").pack(side="left")
-        self.zoom = ctk.CTkSlider(l, from_=100, to=180, number_of_steps=16, width=200, progress_color=CYAN, button_color=CYAN,
-                                  command=lambda v: self.lb_zoom.configure(text=f"{int(v)}%"))
+        ctk.CTkLabel(l, text="Zoom do vídeo:", width=110, anchor="w").pack(side="left")
+        self.zoom = ctk.CTkSlider(l, from_=0, to=150, number_of_steps=30, width=200, progress_color=CYAN, button_color=CYAN,
+                                  command=lambda v: self.lb_zoom.configure(text=f"{max(10, int(v))}%"))
         self.zoom.set(100)
         self.zoom.bind("<ButtonRelease-1>", lambda e: self.previa())
         self.zoom.pack(side="left", padx=8)
         self.lb_zoom = ctk.CTkLabel(l, text="100%", width=45)
-        self.lb_zoom.pack(side="left", pady=(0, 6))
+        self.lb_zoom.pack(side="left")
+        ctk.CTkButton(l, text="↺", width=28, fg_color=BTN, hover_color=BTN_H, text_color=TITULO,
+                      command=lambda: (self.zoom.set(100), self.lb_zoom.configure(text="100%"), self.previa())).pack(side="left")
+        l = self._linha(c, (0, 8))
+        self.lin_zoomcam = l
+        ctk.CTkLabel(l, text="Zoom da câmera:", width=110, anchor="w").pack(side="left")
+        self.zoom_cam = ctk.CTkSlider(l, from_=0, to=150, number_of_steps=30, width=200, progress_color=PINK, button_color=PINK,
+                                      command=lambda v: self.lb_zoomcam.configure(text=f"{max(10, int(v))}%"))
+        self.zoom_cam.set(100)
+        self.zoom_cam.bind("<ButtonRelease-1>", lambda e: self.previa())
+        self.zoom_cam.pack(side="left", padx=8)
+        self.lb_zoomcam = ctk.CTkLabel(l, text="100%", width=45)
+        self.lb_zoomcam.pack(side="left")
+        ctk.CTkButton(l, text="↺", width=28, fg_color=BTN, hover_color=BTN_H, text_color=TITULO,
+                      command=lambda: (self.zoom_cam.set(100), self.lb_zoomcam.configure(text="100%"), self.previa())).pack(side="left")
 
         # 4. extras
         c = self._card(esq, "4. Extras")
@@ -787,6 +817,16 @@ class App(ctk.CTk):
         ctk.CTkCheckBox(c, text="Legendas automáticas (estilo TikTok)", variable=self.leg_on, fg_color=PINK).pack(anchor="w", padx=14, pady=2)
         ctk.CTkLabel(c, text="Deixa cada corte mais lento. Na 1ª vez baixa o leitor de fala (~150 MB).",
                      text_color=SUB, wraplength=390, justify="left").pack(anchor="w", padx=40)
+        l = self._linha(c, (10, 2))
+        ctk.CTkLabel(l, text="🔊 Volume do vídeo:").pack(side="left")
+        self.volume = ctk.CTkSlider(l, from_=0, to=200, number_of_steps=40, width=180, progress_color=PINK, button_color=PINK,
+                                    command=lambda v: self.lb_vol.configure(text=f"{int(v)}%"))
+        self.volume.set(100)
+        self.volume.pack(side="left", padx=8)
+        self.lb_vol = ctk.CTkLabel(l, text="100%", width=45)
+        self.lb_vol.pack(side="left")
+        ctk.CTkButton(l, text="↺", width=28, fg_color=BTN, hover_color=BTN_H, text_color=TITULO,
+                      command=lambda: (self.volume.set(100), self.lb_vol.configure(text="100%"))).pack(side="left")
         self.barra_on = ctk.BooleanVar(value=True)
         ctk.CTkCheckBox(c, text="Barra de progresso no topo", variable=self.barra_on, fg_color=PINK).pack(anchor="w", padx=14, pady=(8, 2))
         self.etq_on = ctk.BooleanVar(value=False)
@@ -873,7 +913,8 @@ class App(ctk.CTk):
             return padrao
 
     def opcoes(self):
-        return {"layout": self.layout.get(), "zoom": self.zoom.get() / 100, "barra": self.barra_on.get(),
+        return {"layout": self.layout.get(), "zoom": max(10, self.zoom.get()) / 100, "zoom_cam": max(10, self.zoom_cam.get()) / 100,
+                "volume": self.volume.get() / 100, "barra": self.barra_on.get(),
                 "fonte_baixo": {"Câmera automática": "camera", "Canto do vídeo": "canto"}.get(self.baixo.get(), "personagem"),
                 "cam_box": self.cam_box if self.cam_video == self.video else None,
                 **self._opcoes_pref(),
@@ -891,6 +932,7 @@ class App(ctk.CTk):
     def mudou_layout(self, prev=True):
         if self.layout.get() == "dividida":
             self.box_div.pack(fill="x", padx=14, pady=(4, 2), before=self.lin_zoom)
+            self.lin_zoomcam.pack(anchor="w", padx=14, pady=(0, 8), after=self.lin_zoom)
             modo = self.baixo.get()
             if modo == "Canto do vídeo":
                 self.box_canto.pack(anchor="w", padx=10, pady=2, before=self.lb_div)
@@ -905,6 +947,7 @@ class App(ctk.CTk):
                 self.box_pers.pack_forget()
         else:
             self.box_div.pack_forget()
+            self.lin_zoomcam.pack_forget()
         if prev:
             self.previa()
 
@@ -1459,7 +1502,7 @@ class App(ctk.CTk):
 
     def _opcoes_pref(self):
         p = prefs()
-        o = {k: p[k] for k in ("leg_tam", "leg_pos", "leg_cor", "normalizar", "res", "fps")}
+        o = {k: p[k] for k in ("leg_fonte", "leg_tam", "leg_pos", "leg_cor", "normalizar", "res", "fps")}
         if p["marca_on"] and p["marca_arquivo"] and os.path.exists(p["marca_arquivo"]):
             o["marca"] = {"arquivo": p["marca_arquivo"], "pos": p["marca_pos"], "opac": p["marca_opac"], "tam": p["marca_tam"]}
         return o
