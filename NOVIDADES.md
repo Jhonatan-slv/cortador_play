@@ -1,7 +1,7 @@
 ## Novidades
-- Aviso de atualização novo, no visual do app
-- Atualiza com um clique, sem precisar abrir o navegador
-- Opção de atualizar mais tarde
+- Novo botão 🎨 Tema: escolha as cores do app
+- 6 temas: Neon Jhow, Oceano, Pôr do sol, Floresta, Grafite e Vermelho gamer
+- O tema escolhido fica salvo
 
 ## Como instalar
 Baixe o `Instalar_CortadorPlay.exe` abaixo e abra.

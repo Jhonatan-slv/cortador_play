@@ -15,7 +15,27 @@ from PIL import Image, ImageTk
 
 import cortes_core as cc
 
-PINK, CYAN, YEL = "#ff3cc8", "#00e6ff", "#ffd21e"
+TEMAS = {
+    "Neon Jhow":   dict(PINK="#ff3cc8", PINK_H="#c42a99", CYAN="#00e6ff", CYAN_H="#00b5c9", YEL="#ffd21e", BG="#120a24",
+                        CARD="#1d1238", FUNDO2="#0b0618", PAINEL="#150c2c", BTN="#3a2a6a", BTN_H="#4b3a85", BORDA="#5a4a8a",
+                        HOVER2="#2a1c4a", TXT="#cfc3f5", SUB="#9d8fc7", SUB2="#b9a8e8"),
+    "Oceano":      dict(PINK="#00a8ff", PINK_H="#0084c9", CYAN="#3cffd0", CYAN_H="#22c9a3", YEL="#ffd21e", BG="#071826",
+                        CARD="#0d2438", FUNDO2="#04101a", PAINEL="#0a1e30", BTN="#164266", BTN_H="#1f5585", BORDA="#2f6a96",
+                        HOVER2="#12324e", TXT="#cfe8ff", SUB="#8fb4d4", SUB2="#a9cbe6"),
+    "Pôr do sol":  dict(PINK="#ff6a3d", PINK_H="#d9502a", CYAN="#ffc145", CYAN_H="#e0a52e", YEL="#ffe66d", BG="#1c0d12",
+                        CARD="#2b141b", FUNDO2="#12070b", PAINEL="#241016", BTN="#5a2a30", BTN_H="#73363d", BORDA="#8a4a50",
+                        HOVER2="#3b1c22", TXT="#ffe3d6", SUB="#d4a596", SUB2="#e6b9aa"),
+    "Floresta":    dict(PINK="#2fcf7a", PINK_H="#23a862", CYAN="#b6f36b", CYAN_H="#93cc52", YEL="#ffd21e", BG="#0b1a12",
+                        CARD="#12291c", FUNDO2="#06110b", PAINEL="#0f2218", BTN="#1f4a33", BTN_H="#2a6043", BORDA="#3d7a58",
+                        HOVER2="#183826", TXT="#d4f5e0", SUB="#94c4a6", SUB2="#aed9bd"),
+    "Grafite":     dict(PINK="#4f8cff", PINK_H="#3a6fd1", CYAN="#22d3ee", CYAN_H="#1aaec5", YEL="#facc15", BG="#121214",
+                        CARD="#1c1c20", FUNDO2="#0b0b0d", PAINEL="#18181b", BTN="#2e2e35", BTN_H="#3b3b44", BORDA="#4a4a55",
+                        HOVER2="#26262c", TXT="#e4e4e7", SUB="#a1a1aa", SUB2="#bcbcc4"),
+    "Vermelho gamer": dict(PINK="#ff2e4d", PINK_H="#cc1f3b", CYAN="#ff9f1c", CYAN_H="#d98314", YEL="#ffe14d", BG="#140a0c",
+                        CARD="#221215", FUNDO2="#0b0506", PAINEL="#1a0d10", BTN="#4a1e25", BTN_H="#612831", BORDA="#7a3a44",
+                        HOVER2="#30161b", TXT="#ffdfe3", SUB="#c9959c", SUB2="#ddadb3"),
+}
+PERIGO, PERIGO_H = "#5a2030", "#7a2a40"
 PW, PH = 252, 448  # tamanho da prévia/player (9:16)
 CONFIG = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "CortadorPlay", "config.json")
 
@@ -37,7 +57,11 @@ def salvar_config(**kw):
             json.dump(c, f, ensure_ascii=False, indent=1)
     except Exception:
         pass
-BG, CARD = "#120a24", "#1d1238"
+
+TEMA = ler_config().get("tema", "Neon Jhow")
+if TEMA not in TEMAS:
+    TEMA = "Neon Jhow"
+globals().update(TEMAS[TEMA])
 
 ctk.set_appearance_mode("dark")
 
@@ -48,6 +72,48 @@ if sys.platform == "win32":
         ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("JhowPlay.CortadorPlay.1")
     except Exception:
         pass
+
+
+class JanelaTema(ctk.CTkToplevel):
+    """Escolher as cores do app."""
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.app = app
+        self.title("Escolher tema")
+        self.configure(fg_color=BG)
+        self.resizable(False, False)
+        app.update_idletasks()
+        w, h = 560, 470
+        x = app.winfo_rootx() + (app.winfo_width() - w) // 2
+        y = app.winfo_rooty() + (app.winfo_height() - h) // 3
+        self.geometry(f"{w}x{h}+{max(0, x)}+{max(0, y)}")
+        self.transient(app)
+        self.after(150, lambda: (self.lift(), self.focus_force()))
+        ctk.CTkLabel(self, text="🎨  Escolha o tema do Cortador Play", font=ctk.CTkFont(size=19, weight="bold"),
+                     text_color="white").pack(pady=(18, 4))
+        ctk.CTkLabel(self, text="O app reinicia rapidinho pra aplicar as cores.", text_color=SUB).pack(pady=(0, 10))
+        grade = ctk.CTkFrame(self, fg_color="transparent")
+        grade.pack(padx=16, pady=4)
+        for i, (nome, t) in enumerate(TEMAS.items()):
+            atual = nome == TEMA
+            card = ctk.CTkFrame(grade, fg_color=t["CARD"], corner_radius=14, width=160, height=150,
+                                border_width=3 if atual else 1, border_color=t["PINK"] if atual else t["BORDA"])
+            card.grid(row=i // 3, column=i % 3, padx=8, pady=8)
+            card.grid_propagate(False)
+            barra = ctk.CTkFrame(card, fg_color=t["BG"], corner_radius=8, height=46)
+            barra.pack(fill="x", padx=10, pady=(10, 6))
+            for cor in ("PINK", "CYAN", "YEL"):
+                ctk.CTkFrame(barra, fg_color=t[cor], width=26, height=26, corner_radius=13).pack(side="left", padx=5, pady=10)
+            ctk.CTkLabel(card, text=nome, text_color="white", font=ctk.CTkFont(size=14, weight="bold")).pack()
+            ctk.CTkButton(card, text="✓ Em uso" if atual else "Usar", height=28, width=120,
+                          fg_color=t["PINK"], hover_color=t["PINK_H"], state="disabled" if atual else "normal",
+                          command=lambda n=nome: self.aplicar(n)).pack(pady=(6, 0))
+
+    def aplicar(self, nome):
+        salvar_config(tema=nome)
+        self.destroy()
+        self.app.reiniciar()
 
 
 class JanelaAtualizacao(ctk.CTkToplevel):
@@ -78,28 +144,28 @@ class JanelaAtualizacao(ctk.CTkToplevel):
                      text_color="white").pack()
         l = ctk.CTkFrame(caixa, fg_color="transparent")
         l.pack(pady=(8, 4))
-        ctk.CTkLabel(l, text=f"v{cc.VERSAO}", text_color="#9d8fc7", font=ctk.CTkFont(size=16)).pack(side="left")
+        ctk.CTkLabel(l, text=f"v{cc.VERSAO}", text_color=SUB, font=ctk.CTkFont(size=16)).pack(side="left")
         ctk.CTkLabel(l, text="  ➜  ", text_color=CYAN, font=ctk.CTkFont(size=16, weight="bold")).pack(side="left")
         ctk.CTkLabel(l, text=f"v{info['versao']}", text_color=YEL, font=ctk.CTkFont(size=22, weight="bold")).pack(side="left")
         if info["novidades"]:
-            nv = ctk.CTkFrame(caixa, fg_color="#120a24", corner_radius=12)
+            nv = ctk.CTkFrame(caixa, fg_color=BG, corner_radius=12)
             nv.pack(fill="x", padx=22, pady=(10, 4))
             ctk.CTkLabel(nv, text="O que mudou:", text_color=CYAN, font=ctk.CTkFont(size=14, weight="bold")).pack(anchor="w", padx=14, pady=(10, 2))
             for item in info["novidades"]:
-                ctk.CTkLabel(nv, text=f"•  {item}", text_color="#cfc3f5", wraplength=370, justify="left").pack(anchor="w", padx=14)
+                ctk.CTkLabel(nv, text=f"•  {item}", text_color=TXT, wraplength=370, justify="left").pack(anchor="w", padx=14)
             ctk.CTkFrame(nv, fg_color="transparent", height=8).pack()
         else:
             ctk.CTkLabel(caixa, text="Melhorias e correções para seus cortes ficarem ainda melhores.",
-                         text_color="#cfc3f5", wraplength=380).pack(pady=(10, 4))
+                         text_color=TXT, wraplength=380).pack(pady=(10, 4))
         bts = ctk.CTkFrame(caixa, fg_color="transparent")
         bts.pack(side="bottom", fill="x", padx=22, pady=(6, 20))
-        self.lb = ctk.CTkLabel(caixa, text="", text_color="#9d8fc7")
+        self.lb = ctk.CTkLabel(caixa, text="", text_color=SUB)
         self.barra = ctk.CTkProgressBar(caixa, progress_color=PINK, width=380)
         self.bt_agora = ctk.CTkButton(bts, text="⬇  ATUALIZAR AGORA", height=46, font=ctk.CTkFont(size=16, weight="bold"),
-                                      fg_color=PINK, hover_color="#c42a99", command=self.atualizar)
+                                      fg_color=PINK, hover_color=PINK_H, command=self.atualizar)
         self.bt_agora.pack(fill="x")
         self.bt_depois = ctk.CTkButton(bts, text="Atualizar mais tarde", height=34, fg_color="transparent",
-                                       hover_color="#2a1c4a", text_color="#b9a8e8", command=self.fechar)
+                                       hover_color=HOVER2, text_color=SUB2, command=self.fechar)
         self.bt_depois.pack(fill="x", pady=(8, 0))
         self.protocol("WM_DELETE_WINDOW", self.fechar)
         ico = os.path.join(cc.RES, "icone.ico")
@@ -211,7 +277,9 @@ class App(ctk.CTk):
         topo.pack(fill="x", padx=16, pady=(12, 0))
         ctk.CTkLabel(topo, text="✂  CORTADOR", font=ctk.CTkFont(size=28, weight="bold"), text_color="white").pack(side="left")
         ctk.CTkLabel(topo, text=" PLAY", font=ctk.CTkFont(size=28, weight="bold"), text_color=PINK).pack(side="left")
-        ctk.CTkLabel(topo, text=f"Shorts • TikTok • Reels  (1080x1920)   v{cc.VERSAO}", text_color="#b9a8e8").pack(side="right")
+        ctk.CTkLabel(topo, text=f"Shorts • TikTok • Reels  (1080x1920)   v{cc.VERSAO}", text_color=SUB2).pack(side="right")
+        ctk.CTkButton(topo, text="🎨  Tema", width=96, fg_color=BTN, hover_color=BTN_H,
+                      command=lambda: JanelaTema(self)).pack(side="right", padx=14)
 
         corpo = ctk.CTkFrame(self, fg_color="transparent")
         corpo.pack(fill="both", expand=True, padx=4, pady=4)
@@ -222,27 +290,27 @@ class App(ctk.CTk):
 
         # 1. vídeo
         c = self._card(esq, "1. Vídeo")
-        ctk.CTkButton(c, text="📂  Escolher vídeo", fg_color=PINK, hover_color="#c42a99", command=self.escolher).pack(anchor="w", padx=14)
+        ctk.CTkButton(c, text="📂  Escolher vídeo", fg_color=PINK, hover_color=PINK_H, command=self.escolher).pack(anchor="w", padx=14)
         l = self._linha(c, (8, 2))
         self.url = ctk.CTkEntry(l, width=300, placeholder_text="ou cole um link do YouTube (vídeo ou live)")
         self.url.pack(side="left")
-        self.bt_baixar = ctk.CTkButton(l, text="⬇  Baixar", width=100, fg_color=CYAN, hover_color="#00b5c9",
-                                       text_color="#120a24", command=self.baixar)
+        self.bt_baixar = ctk.CTkButton(l, text="⬇  Baixar", width=100, fg_color=CYAN, hover_color=CYAN_H,
+                                       text_color=BG, command=self.baixar)
         self.bt_baixar.pack(side="left", padx=8)
-        self.lb_video = ctk.CTkLabel(c, text="Nenhum vídeo escolhido", text_color="#cfc3f5", wraplength=430, justify="left")
+        self.lb_video = ctk.CTkLabel(c, text="Nenhum vídeo escolhido", text_color=TXT, wraplength=430, justify="left")
         self.lb_video.pack(anchor="w", padx=14, pady=(6, 4))
-        ctk.CTkButton(c, text="📁  Pasta dos cortes", fg_color="#3a2a6a", hover_color="#4b3a85", command=self.escolher_saida).pack(anchor="w", padx=14)
+        ctk.CTkButton(c, text="📁  Pasta dos cortes", fg_color=BTN, hover_color=BTN_H, command=self.escolher_saida).pack(anchor="w", padx=14)
         self.lb_saida = ctk.CTkLabel(c, text=self.saida or "(escolha onde salvar — fica guardado para as próximas vezes)",
-                                     text_color="#9d8fc7", wraplength=430, justify="left")
+                                     text_color=SUB, wraplength=430, justify="left")
         self.lb_saida.pack(anchor="w", padx=14, pady=(4, 12))
 
         # 2. modo
         c = self._card(esq, "2. Como cortar")
         self.modo = ctk.CTkSegmentedButton(c, values=["Vídeo completo", "Melhores momentos"], command=self.mudou_modo,
-                                           selected_color=PINK, selected_hover_color="#c42a99")
+                                           selected_color=PINK, selected_hover_color=PINK_H)
         self.modo.set("Vídeo completo")
         self.modo.pack(anchor="w", padx=14)
-        self.lb_modo = ctk.CTkLabel(c, text="", text_color="#cfc3f5", wraplength=430, justify="left")
+        self.lb_modo = ctk.CTkLabel(c, text="", text_color=TXT, wraplength=430, justify="left")
         self.lb_modo.pack(anchor="w", padx=14, pady=(6, 2))
         self.lin_qtd = ctk.CTkFrame(c, fg_color="transparent")
         ctk.CTkLabel(self.lin_qtd, text="Quantos cortes:").pack(side="left")
@@ -255,7 +323,7 @@ class App(ctk.CTk):
         l = self._linha(c)
         ctk.CTkLabel(l, text="Duração de cada corte:").pack(side="left")
         self.dur = ctk.CTkSegmentedButton(l, values=["15s", "30s", "60s", "90s"], command=lambda _=None: self.limpar_lista(),
-                                          selected_color=CYAN, selected_hover_color="#00b5c9")
+                                          selected_color=CYAN, selected_hover_color=CYAN_H)
         self.dur.set("15s")
         self.dur.pack(side="left", padx=8)
         l = self._linha(c, (4, 12))
@@ -275,19 +343,19 @@ class App(ctk.CTk):
                          ("Tela dividida (jogo em cima, você embaixo)", "dividida")]:
             ctk.CTkRadioButton(c, text=txt, variable=self.layout, value=val, fg_color=PINK,
                                command=self.mudou_layout).pack(anchor="w", padx=14, pady=2)
-        self.box_div = ctk.CTkFrame(c, fg_color="#150c2c", corner_radius=10)
+        self.box_div = ctk.CTkFrame(c, fg_color=PAINEL, corner_radius=10)
         l = ctk.CTkFrame(self.box_div, fg_color="transparent")
         l.pack(anchor="w", padx=10, pady=(8, 2))
         ctk.CTkLabel(l, text="Embaixo:").pack(side="left")
         self.baixo = ctk.CTkSegmentedButton(l, values=["Câmera automática", "Canto do vídeo", "Personagem"], command=lambda _=None: self.mudou_layout(),
-                                            selected_color=CYAN, selected_hover_color="#00b5c9")
+                                            selected_color=CYAN, selected_hover_color=CYAN_H)
         self.baixo.set("Câmera automática")
         self.baixo.pack(side="left", padx=8)
         self.box_canto = ctk.CTkFrame(self.box_div, fg_color="transparent")
         l = ctk.CTkFrame(self.box_canto, fg_color="transparent")
         l.pack(anchor="w", pady=2)
         ctk.CTkLabel(l, text="Qual canto:").pack(side="left")
-        self.canto = ctk.CTkOptionMenu(l, values=list(cc.CANTOS), fg_color="#3a2a6a", button_color="#4b3a85",
+        self.canto = ctk.CTkOptionMenu(l, values=list(cc.CANTOS), fg_color=BTN, button_color=BTN_H,
                                        command=lambda _=None: self.previa())
         self.canto.set("Superior direito")
         self.canto.pack(side="left", padx=8)
@@ -301,15 +369,15 @@ class App(ctk.CTk):
         self.ctam.pack(side="left", padx=8)
         self.lb_ctam = ctk.CTkLabel(l, text="28%", width=40)
         self.lb_ctam.pack(side="left")
-        self.lb_div = ctk.CTkLabel(self.box_div, text="", text_color="#9d8fc7", wraplength=400, justify="left")
+        self.lb_div = ctk.CTkLabel(self.box_div, text="", text_color=SUB, wraplength=400, justify="left")
         self.lb_div.pack(anchor="w", padx=10, pady=(0, 8))
         self.box_pers = ctk.CTkFrame(self.box_div, fg_color="transparent")
         self.thumb_pers = ctk.CTkLabel(self.box_pers, text="", width=60, height=60)
         self.thumb_pers.pack(side="left", padx=(0, 8))
-        self.bt_pers = ctk.CTkButton(self.box_pers, text="➕  Adicionar personagem", fg_color=PINK, hover_color="#c42a99",
+        self.bt_pers = ctk.CTkButton(self.box_pers, text="➕  Adicionar personagem", fg_color=PINK, hover_color=PINK_H,
                                      command=self.adicionar_personagem)
         self.bt_pers.pack(side="left")
-        self.bt_pers_rm = ctk.CTkButton(self.box_pers, text="Remover", width=70, fg_color="#5a2030", hover_color="#7a2a40",
+        self.bt_pers_rm = ctk.CTkButton(self.box_pers, text="Remover", width=70, fg_color=PERIGO, hover_color=PERIGO_H,
                                         command=self.remover_personagem)
         l = self._linha(c)
         self.lin_zoom = l
@@ -327,7 +395,7 @@ class App(ctk.CTk):
         self.leg_on = ctk.BooleanVar(value=False)
         ctk.CTkCheckBox(c, text="Legendas automáticas (estilo TikTok)", variable=self.leg_on, fg_color=PINK).pack(anchor="w", padx=14, pady=2)
         ctk.CTkLabel(c, text="Deixa cada corte mais lento. Na 1ª vez baixa o leitor de fala (~150 MB).",
-                     text_color="#9d8fc7", wraplength=390, justify="left").pack(anchor="w", padx=40)
+                     text_color=SUB, wraplength=390, justify="left").pack(anchor="w", padx=40)
         self.barra_on = ctk.BooleanVar(value=True)
         ctk.CTkCheckBox(c, text="Barra de progresso no topo", variable=self.barra_on, fg_color=PINK).pack(anchor="w", padx=14, pady=(8, 2))
         self.etq_on = ctk.BooleanVar(value=False)
@@ -335,7 +403,7 @@ class App(ctk.CTk):
         self.etq = ctk.CTkEntry(c, width=330, placeholder_text="Ex.: IT TAKES TWO")
         self.etq.pack(anchor="w", padx=40)
         ctk.CTkLabel(c, text="No modo 'Vídeo completo' ele soma ' • PARTE 1, 2, 3...' sozinho.",
-                     text_color="#9d8fc7").pack(anchor="w", padx=40, pady=(2, 12))
+                     text_color=SUB).pack(anchor="w", padx=40, pady=(2, 12))
 
         # direita: prévia + lista
         caixa = ctk.CTkFrame(dir_, fg_color=CARD, corner_radius=14)
@@ -343,58 +411,58 @@ class App(ctk.CTk):
         cab = ctk.CTkFrame(caixa, fg_color="transparent")
         cab.pack(fill="x", padx=12, pady=(10, 4))
         ctk.CTkLabel(cab, text="5. Cortes", font=ctk.CTkFont(size=15, weight="bold"), text_color=CYAN).pack(side="left")
-        self.bt_analisar = ctk.CTkButton(cab, text="🔍  Gerar lista", width=130, fg_color="#3a2a6a", hover_color="#4b3a85", command=self.analisar)
+        self.bt_analisar = ctk.CTkButton(cab, text="🔍  Gerar lista", width=130, fg_color=BTN, hover_color=BTN_H, command=self.analisar)
         self.bt_analisar.pack(side="right")
-        ctk.CTkButton(cab, text="Desmarcar", width=90, fg_color="transparent", border_width=1, border_color="#5a4a8a",
+        ctk.CTkButton(cab, text="Desmarcar", width=90, fg_color="transparent", border_width=1, border_color=BORDA,
                       command=lambda: [v.set(False) for v in self.checks]).pack(side="right", padx=4)
-        ctk.CTkButton(cab, text="Marcar todos", width=100, fg_color="transparent", border_width=1, border_color="#5a4a8a",
+        ctk.CTkButton(cab, text="Marcar todos", width=100, fg_color="transparent", border_width=1, border_color=BORDA,
                       command=lambda: [v.set(True) for v in self.checks]).pack(side="right", padx=4)
         meio = ctk.CTkFrame(caixa, fg_color="transparent")
         meio.pack(fill="both", expand=True, padx=8)
         col = ctk.CTkFrame(meio, fg_color="transparent")
         col.pack(side="left", padx=6, pady=6, anchor="n")
-        quadro = tk.Frame(col, width=PW, height=PH, bg="#0b0618")
+        quadro = tk.Frame(col, width=PW, height=PH, bg=FUNDO2)
         quadro.pack()
         quadro.pack_propagate(False)
-        self.prev = tk.Label(quadro, text="Prévia", fg="white", bg="#0b0618", font=("Segoe UI", 11))
+        self.prev = tk.Label(quadro, text="Prévia", fg="white", bg=FUNDO2, font=("Segoe UI", 11))
         self.prev.pack(fill="both", expand=True)
-        self.ctrl = ctk.CTkFrame(col, fg_color="#0b0618", corner_radius=10, width=PW)
+        self.ctrl = ctk.CTkFrame(col, fg_color=FUNDO2, corner_radius=10, width=PW)
         l = ctk.CTkFrame(self.ctrl, fg_color="transparent")
         l.pack(fill="x", padx=6, pady=(6, 2))
-        self.bt_play = ctk.CTkButton(l, text="⏸", width=36, fg_color=PINK, hover_color="#c42a99", command=self.play_pause)
+        self.bt_play = ctk.CTkButton(l, text="⏸", width=36, fg_color=PINK, hover_color=PINK_H, command=self.play_pause)
         self.bt_play.pack(side="left")
-        self.lb_tempo = ctk.CTkLabel(l, text="00:00 / 00:00", text_color="#cfc3f5")
+        self.lb_tempo = ctk.CTkLabel(l, text="00:00 / 00:00", text_color=TXT)
         self.lb_tempo.pack(side="left", padx=8)
-        ctk.CTkButton(l, text="✕", width=30, fg_color="transparent", hover_color="#3a2a6a", command=self.fechar_player).pack(side="right")
+        ctk.CTkButton(l, text="✕", width=30, fg_color="transparent", hover_color=BTN, command=self.fechar_player).pack(side="right")
         self.sl_tempo = ctk.CTkSlider(self.ctrl, from_=0, to=1, width=PW - 20, progress_color=PINK, button_color=PINK,
                                       command=self._arrastando)
         self.sl_tempo.bind("<ButtonRelease-1>", self._soltou_tempo)
         self.sl_tempo.pack(padx=6, pady=2)
-        self.bt_salvar1 = ctk.CTkButton(self.ctrl, text="💾  Salvar este corte", fg_color=CYAN, hover_color="#00b5c9",
-                                        text_color="#120a24", command=self.salvar_este)
+        self.bt_salvar1 = ctk.CTkButton(self.ctrl, text="💾  Salvar este corte", fg_color=CYAN, hover_color=CYAN_H,
+                                        text_color=BG, command=self.salvar_este)
         self.bt_salvar1.pack(fill="x", padx=6, pady=(4, 8))
         self._arrastando_tempo = False
         self.after(40, self._loop_player)
-        self.lista = ctk.CTkScrollableFrame(meio, fg_color="#0b0618", corner_radius=10)
+        self.lista = ctk.CTkScrollableFrame(meio, fg_color=FUNDO2, corner_radius=10)
         self.lista.pack(side="left", fill="both", expand=True, padx=6, pady=6)
-        ctk.CTkLabel(self.lista, text="Escolha o vídeo e clique em 'Gerar lista'.", text_color="#9d8fc7").pack(pady=20)
+        ctk.CTkLabel(self.lista, text="Escolha o vídeo e clique em 'Gerar lista'.", text_color=SUB).pack(pady=20)
 
         baixo = ctk.CTkFrame(dir_, fg_color=CARD, corner_radius=14)
         baixo.pack(fill="x", padx=10, pady=6)
         self.barra = ctk.CTkProgressBar(baixo, progress_color=PINK)
         self.barra.set(0)
         self.barra.pack(fill="x", padx=14, pady=(14, 4))
-        self.lb_status = ctk.CTkLabel(baixo, text="Pronto.", text_color="#cfc3f5", wraplength=560, justify="left")
+        self.lb_status = ctk.CTkLabel(baixo, text="Pronto.", text_color=TXT, wraplength=560, justify="left")
         self.lb_status.pack(anchor="w", padx=14)
         bts = ctk.CTkFrame(baixo, fg_color="transparent")
         bts.pack(fill="x", padx=14, pady=(4, 14))
         self.bt_cortar = ctk.CTkButton(bts, text="✂  CORTAR SELECIONADOS", height=44, font=ctk.CTkFont(size=16, weight="bold"),
-                                       fg_color=PINK, hover_color="#c42a99", command=self.cortar)
+                                       fg_color=PINK, hover_color=PINK_H, command=self.cortar)
         self.bt_cortar.pack(side="left", fill="x", expand=True)
-        self.bt_cancelar = ctk.CTkButton(bts, text="Cancelar", width=100, height=44, fg_color="#5a2030", hover_color="#7a2a40",
+        self.bt_cancelar = ctk.CTkButton(bts, text="Cancelar", width=100, height=44, fg_color=PERIGO, hover_color=PERIGO_H,
                                          command=self.pedir_cancelar, state="disabled")
         self.bt_cancelar.pack(side="left", padx=8)
-        ctk.CTkButton(bts, text="📁 Abrir pasta", width=120, height=44, fg_color="#3a2a6a", hover_color="#4b3a85",
+        ctk.CTkButton(bts, text="📁 Abrir pasta", width=120, height=44, fg_color=BTN, hover_color=BTN_H,
                       command=self.abrir_pasta).pack(side="left")
         self.mudou_modo()
         self.mudou_layout(prev=False)
@@ -635,7 +703,7 @@ class App(ctk.CTk):
         for w in self.lista.winfo_children():
             w.destroy()
         self.segs, self.checks = [], []
-        ctk.CTkLabel(self.lista, text="Clique em 'Gerar lista'.", text_color="#9d8fc7").pack(pady=20)
+        ctk.CTkLabel(self.lista, text="Clique em 'Gerar lista'.", text_color=SUB).pack(pady=20)
 
     # ------------------------------------------------------------ prévia
     def previa(self, t=None):
@@ -860,19 +928,19 @@ class App(ctk.CTk):
             w.destroy()
         self.segs, self.checks = segs, []
         if not segs:
-            ctk.CTkLabel(self.lista, text="Nenhum trecho encontrado. Diminua o 'Pular início/fim'.", text_color="#9d8fc7").pack(pady=20)
+            ctk.CTkLabel(self.lista, text="Nenhum trecho encontrado. Diminua o 'Pular início/fim'.", text_color=SUB).pack(pady=20)
             return
         for i, s in enumerate(segs, 1):
             v = ctk.BooleanVar(value=True)
             self.checks.append(v)
-            linha = ctk.CTkFrame(self.lista, fg_color="#1d1238", corner_radius=8)
+            linha = ctk.CTkFrame(self.lista, fg_color=CARD, corner_radius=8)
             linha.pack(fill="x", padx=4, pady=3)
             nome = f"Parte {i}" if completo else f"Momento {i}"
             estrelas = "" if completo else "  " + "★" * max(1, round(s["nota"] * 5))
-            bt = ctk.CTkButton(linha, text="▶", width=34, fg_color=PINK, hover_color="#c42a99")
+            bt = ctk.CTkButton(linha, text="▶", width=34, fg_color=PINK, hover_color=PINK_H)
             bt.configure(command=lambda s=s, b=bt: self.assistir(s, b))
             bt.pack(side="right", padx=(2, 6))
-            ctk.CTkButton(linha, text="👁", width=34, fg_color="transparent", hover_color="#3a2a6a",
+            ctk.CTkButton(linha, text="👁", width=34, fg_color="transparent", hover_color=BTN,
                           command=lambda a=s["inicio"]: self.previa(a + 1)).pack(side="right", padx=2)
             ctk.CTkCheckBox(linha, text=f"{nome}   {cc.fmt(s['inicio'])} → {cc.fmt(s['fim'])}{estrelas}",
                             variable=v, fg_color=PINK).pack(side="left", padx=8, pady=6)
@@ -964,6 +1032,21 @@ class App(ctk.CTk):
             finally:
                 self.after(0, lambda: self._travar(False))
         threading.Thread(target=job, daemon=True).start()
+
+    def reiniciar(self):
+        """Fecha e abre o app de novo (pra aplicar o tema)."""
+        try:
+            self.fechar_player()
+        except Exception:
+            pass
+        if getattr(sys, "frozen", False):
+            cmd = [sys.executable]
+        else:
+            exe = sys.executable
+            w = os.path.join(os.path.dirname(exe), "pythonw.exe")
+            cmd = [w if os.path.exists(w) else exe, os.path.abspath(__file__)]
+        subprocess.Popen(cmd, cwd=os.path.dirname(os.path.abspath(__file__)))
+        self.destroy()
 
     def abrir_pasta(self):
         if not self.video:
