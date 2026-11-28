@@ -633,6 +633,7 @@ class App(ctk.CTk):
         cfg = ler_config()
         self.saida = cfg.get("saida") if cfg.get("saida") and os.path.isdir(cfg.get("saida")) else None
         self.tocando = None       # dados do player
+        self.cache_legendas = {}  # (vídeo, início, fim) -> palavras
         self.preparando = False
         self._img_tk = None
         self.segs, self.checks = [], []
@@ -1122,6 +1123,18 @@ class App(ctk.CTk):
                 self.after(0, mostrar)
         threading.Thread(target=job, daemon=True).start()
 
+    def _palavras(self, s, avisar=None):
+        """Transcreve o trecho (uma vez só; a prévia e o corte final reaproveitam)."""
+        chave = (self.video, round(s["inicio"], 2), round(s["fim"], 2))
+        if chave not in self.cache_legendas:
+            if self.legendador is None:
+                self.legendador = cc.Legendador("base")
+            if avisar:
+                avisar()
+            self.legendador.carregar()
+            self.cache_legendas[chave] = self.legendador.palavras(self.video, s["inicio"], s["fim"] - s["inicio"])
+        return self.cache_legendas[chave]
+
     def assistir(self, s, bt):
         """Gera uma versão rápida do trecho e toca aqui dentro do programa."""
         if not self.video:
@@ -1148,6 +1161,11 @@ class App(ctk.CTk):
                     self.after(0, lambda: (None if self.tocando else self.prev.configure(image="", text=f"Preparando a prévia...\n\n{pct}%"),
                                            bt.configure(text=f"{pct}%")))
                     self.status(f"Preparando a prévia... {pct}%", f)
+                if self.leg_on.get():
+                    def avisar():
+                        self.status("Escrevendo as legendas da prévia... (na 1ª vez baixa o leitor de fala)", 0)
+                        self.after(0, lambda: None if self.tocando else self.prev.configure(image="", text="Escrevendo as legendas..."))
+                    op["palavras"] = self._palavras(s, avisar)
                 cc.cortar(self.video, s["inicio"], s["fim"], out, op, previa=True, progresso=prog)
                 wav = out[:-4] + ".wav"
                 if sys.platform == "win32":
@@ -1416,7 +1434,7 @@ class App(ctk.CTk):
                     base_txt = f"{k + 1} de {len(escolhidos)}  ({cc.fmt(s['inicio'])} → {cc.fmt(s['fim'])})"
                     if legendas:
                         self.status(f"Escrevendo legendas {base_txt}...", k / len(escolhidos))
-                        op["palavras"] = self.legendador.palavras(self.video, s["inicio"], s["fim"] - s["inicio"])
+                        op["palavras"] = self._palavras(s)
                     saida = os.path.join(pasta, self._nome_arquivo(prefixo, i))
                     tot = len(escolhidos)
 

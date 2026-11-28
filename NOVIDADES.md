@@ -1,6 +1,6 @@
 ## Novidades
-- Vídeos do YouTube agora baixam em H.264, bem mais leve pra prévia e cortes em PCs mais antigos
-- Aviso quando o vídeo escolhido usa um formato pesado (AV1/VP9)
+- Legendas automáticas agora aparecem na prévia (▶), do jeito que vão ficar no corte salvo
+- As legendas da prévia são reaproveitadas na hora de salvar: o corte sai mais rápido
 
 ## Como instalar
 Baixe o `Instalar_CortadorPlay.exe` abaixo e abra.

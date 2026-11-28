@@ -363,7 +363,7 @@ def montar(entrada, inicio, fim, saida, op, tmp, previa=False, enc="libx264"):
             fc.append(f"[g1]crop=w='ih*{s_}*{W / HT:.4f}':h='ih*{s_}':x='{cx}':y='{cy}'[cam]")
             fc.append(caber("cam", "baixo"))
         fc.append(f"[topo][baixo]vstack,drawbox=x=0:y={HT - 5}:w={W}:h=10:color=0xFF3CC8@1:t=fill[v]")
-        y_leg = HT
+        y_leg = 960   # coordenadas 1080x1920 da legenda (meio da tela)
     else:
         ww = int(W * z) // 2 * 2
         fc.append(f"[0:v]split=2[a][b];"
@@ -394,9 +394,9 @@ def montar(entrada, inicio, fim, saida, op, tmp, previa=False, enc="libx264"):
                   f"[{ult}][wm]overlay={px.get(canto[1], px['dir'])}:{py.get(canto[0], py['cima'])}:shortest=1[v_m]")
         n += 1
         ult = "v_m"
-    if op.get("palavras") and not previa:
+    if op.get("palavras"):
         pos = op.get("leg_pos", "auto")
-        y_final = {"alta": int(H * 0.27), "meio": int(H * 0.5), "baixa": int(H * 0.70)}.get(pos, y_leg)
+        y_final = {"alta": int(1920 * 0.27), "meio": int(1920 * 0.5), "baixa": int(1920 * 0.70)}.get(pos, y_leg)
         escrever_ass(op["palavras"], os.path.join(tmp, "leg.ass"), y_final,
                      {"P": 72, "M": 92, "G": 116}.get(op.get("leg_tam", "M"), 92), op.get("leg_cor", "#FFD21E"))
         fc.append(f"[{ult}]ass=leg.ass[v_l]")
@@ -626,7 +626,7 @@ def detectar_camera(path, total, pular_ini=0, pular_fim=0, n=28, progresso=None)
 
 
 # ---------------------------------------------------------------- atualização
-VERSAO = "1.13"
+VERSAO = "1.14"
 BETA = True
 REPO = "Jhonatan-slv/cortador_play"
 
