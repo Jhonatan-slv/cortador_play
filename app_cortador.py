@@ -736,11 +736,11 @@ class App(ctk.CTk):
         l = self._linha(c, (4, 12))
         ctk.CTkLabel(l, text="Pular início (s):").pack(side="left")
         self.pini = ctk.CTkEntry(l, width=55)
-        self.pini.insert(0, "8")
+        self.pini.insert(0, "0")
         self.pini.pack(side="left", padx=(6, 16))
         ctk.CTkLabel(l, text="Pular fim (s):").pack(side="left")
         self.pfim = ctk.CTkEntry(l, width=55)
-        self.pfim.insert(0, "20")
+        self.pfim.insert(0, "0")
         self.pfim.pack(side="left", padx=6)
 
         # 3. formato
@@ -1022,7 +1022,7 @@ class App(ctk.CTk):
         self.cam_buscando = True
         self.lb_div.configure(text=self._texto_camera())
         video, total = self.video, self.total
-        pi, pf = self._num(self.pini, 8), self._num(self.pfim, 20)
+        pi, pf = self._num(self.pini, 0), self._num(self.pfim, 0)
 
         def job():
             box = None
@@ -1149,7 +1149,7 @@ class App(ctk.CTk):
         if not self.video:
             return
         if t is None:
-            t = self.segs[0]["inicio"] + 1 if self.segs else min(self.total / 2, self._num(self.pini, 8) + 30)
+            t = self.segs[0]["inicio"] + 1 if self.segs else min(self.total / 2, self._num(self.pini, 0) + 30)
         op = self.opcoes()
 
         def job():
@@ -1369,7 +1369,7 @@ class App(ctk.CTk):
         if self.ocupado:
             return
         dur = int(self.dur.get().rstrip("s"))
-        pi, pf = self._num(self.pini, 8), self._num(self.pfim, 20)
+        pi, pf = self._num(self.pini, 0), self._num(self.pfim, 0)
         completo = self.modo.get() == "Vídeo completo"
         qtd = int(self.qtd.get())
         self._travar(True)
