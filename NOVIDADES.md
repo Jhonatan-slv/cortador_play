@@ -1,8 +1,10 @@
-## Novidades
-- Corrigido: cortes com o mesmo nome não salvam mais um por cima do outro
-- Nova janela de cortes prontos, com miniaturas, "Abrir pasta" e "Ver na galeria"
-- Nova galeria 🖼 (ao lado da engrenagem): veja e assista os cortes salvos recentemente
-
-## Como instalar
-Baixe o `Instalar_CortadorPlay.exe` abaixo e abra.
-Se o Windows mostrar "O Windows protegeu o computador", clique em **Mais informações → Executar assim mesmo**.
+- Tela nova, mais simples: Adicionar vídeo → Como encontrar os cortes → Formato e estilo → Extras
+- Modo Simples e modo Avançado (trocar não apaga nenhuma configuração)
+- Novo: Corte manual (você marca onde começa e termina)
+- Estilos prontos (Gameplay, Podcast, React, Shorts, Corte rápido) e dá pra salvar os seus
+- 6 estilos de legenda: Gamer, Viral, Podcast, Minimalista, Clássica e Neon
+- Cortes em cartões com miniatura, Editar início/fim, favoritos e filtros
+- Arrastar o vídeo pra dentro do app
+- Configurações > Desempenho: Equilibrado, Mais rápido, Melhor qualidade ou PC mais fraco
+- Minha galeria com busca, favoritos, tirar do histórico e mandar pra Lixeira
+- O app lembra suas escolhas da tela principal quando abre de novo

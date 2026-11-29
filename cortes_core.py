@@ -17,9 +17,34 @@ LEVE = NO_WINDOW | (0x00004000 if sys.platform == "win32" else 0)
 NUCLEOS = os.cpu_count() or 4
 
 
-def threads_ffmpeg(previa=False):
-    n = 2 if previa else max(1, NUCLEOS - 1)
+# perfis de desempenho (escolhidos em Configurações > Desempenho)
+PERFIS = {
+    "equilibrado": "Equilibrado",
+    "rapido": "Mais rápido",
+    "qualidade": "Melhor qualidade",
+    "fraco": "PC mais fraco",
+}
+
+
+def threads_ffmpeg(previa=False, perfil="equilibrado"):
+    if previa:
+        n = 1 if perfil == "fraco" else 2
+    elif perfil == "fraco":
+        n = max(1, min(2, NUCLEOS // 2))
+    elif perfil == "rapido":
+        n = NUCLEOS
+    else:
+        n = max(1, NUCLEOS - 1)
     return ["-threads", str(n), "-filter_threads", str(n), "-filter_complex_threads", str(n)]
+
+
+def prioridade(perfil="equilibrado"):
+    """Mais rápido usa prioridade normal; os outros perfis rodam 'abaixo do normal' pra não travar o PC."""
+    return NO_WINDOW if perfil == "rapido" else LEVE
+
+
+def tamanho_previa(perfil="equilibrado"):
+    return (432, 768) if perfil == "fraco" else (540, 960)
 
 # pastas: recursos dentro do .exe (_MEIPASS) e pasta "de verdade" (ao lado do .exe ou do script)
 RES = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(__file__)))
@@ -80,6 +105,24 @@ def duracao(path):
         raise RuntimeError("Não consegui ler a duração do vídeo.")
     h, mi, s = m.groups()
     return int(h) * 3600 + int(mi) * 60 + float(s)
+
+
+def info_video(path):
+    """Duração, resolução, formato e tamanho do arquivo (pra mostrar ao carregar)."""
+    r = _run([FF, "-hide_banner", "-i", path], capture_output=True, text=True, errors="ignore")
+    out = {"dur": 0.0, "w": 0, "h": 0, "codec": "", "mb": 0.0}
+    m = re.search(r"Duration:\s*(\d+):(\d+):([\d.]+)", r.stderr)
+    if m:
+        h, mi, s_ = m.groups()
+        out["dur"] = int(h) * 3600 + int(mi) * 60 + float(s_)
+    m = re.search(r"Video:\s*([a-z0-9]+)[^\n]*?(\d{2,5})x(\d{2,5})", r.stderr)
+    if m:
+        out["codec"], out["w"], out["h"] = m.group(1), int(m.group(2)), int(m.group(3))
+    try:
+        out["mb"] = os.path.getsize(path) / 1048576
+    except OSError:
+        pass
+    return out
 
 
 # ---------------------------------------------------------------- áudio
@@ -201,16 +244,47 @@ def _ass_tempo(t):
     return f"{int(h)}:{int(m):02d}:{s:05.2f}"
 
 
-def escrever_ass(palavras, path, y, tam=92, cor="#FFD21E", fonte="Arial Black"):
+# estilos prontos de legenda. fonte/cor/tam são o ponto de partida (a pessoa pode mudar nas configurações);
+# o resto (contorno, maiúsculas, destaque, "pulo" da palavra) vem do estilo.
+ESTILOS_LEGENDA = {
+    "Gamer":       dict(fonte="Arial Black", cor="#FFD21E", tam="M", base="#FFFFFF", contorno="#000000", borda=7, sombra=3,
+                        maiusculas=True, grupo=3, pulo=112, brilho=0, destaca=True),
+    "Viral":       dict(fonte="Impact", cor="#3DDC84", tam="G", base="#FFFFFF", contorno="#000000", borda=8, sombra=0,
+                        maiusculas=True, grupo=2, pulo=122, brilho=0, destaca=True),
+    "Podcast":     dict(fonte="Bahnschrift", cor="#00E6FF", tam="M", base="#FFFFFF", contorno="#101010", borda=4, sombra=2,
+                        maiusculas=False, grupo=4, pulo=100, brilho=0, destaca=True),
+    "Minimalista": dict(fonte="Segoe UI Semibold", cor="#FFFFFF", tam="P", base="#FFFFFF", contorno="#000000", borda=0, sombra=4,
+                        maiusculas=False, grupo=4, pulo=100, brilho=0, destaca=False),
+    "Clássica":    dict(fonte="Arial Black", cor="#FFD21E", tam="M", base="#FFD21E", contorno="#000000", borda=6, sombra=2,
+                        maiusculas=False, grupo=3, pulo=100, brilho=0, destaca=False),
+    "Neon":        dict(fonte="Arial Black", cor="#FF3CC8", tam="M", base="#FFFFFF", contorno="#7A1FFF", borda=6, sombra=0,
+                        maiusculas=True, grupo=3, pulo=110, brilho=4, destaca=True),
+}
+TAM_LEGENDA = {"P": 72, "M": 92, "G": 116}
+
+
+def _cor_ass(cor, alfa="00"):
+    c = (cor or "#FFFFFF").lstrip("#")
+    return f"&H{alfa}{c[4:6]}{c[2:4]}{c[0:2]}".upper()
+
+
+def escrever_ass(palavras, path, y, tam=92, cor="#FFD21E", fonte="Arial Black", estilo="Gamer"):
+    e = dict(ESTILOS_LEGENDA.get(estilo, ESTILOS_LEGENDA["Gamer"]))
     cor = cor.lstrip("#")
     cor_ass = f"&H{cor[4:6]}{cor[2:4]}{cor[0:2]}&".upper()
+    if not e["destaca"]:          # sem palavra destacada: o texto todo fica na cor escolhida
+        e["base"] = "#" + cor
+    base_ass = "&H" + _cor_ass(e["base"])[4:] + "&"
     cab = ("[Script Info]\nScriptType: v4.00+\nPlayResX: 1080\nPlayResY: 1920\nWrapStyle: 0\n\n"
            "[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, "
            "Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, "
            "MarginL, MarginR, MarginV, Encoding\n"
-           "Style: L,{fonte},{tam},&H00FFFFFF,&H00FFFFFF,&H00000000,&H64000000,-1,0,0,0,100,100,0,0,1,7,3,5,60,60,0,1\n\n"
+           "Style: L,{fonte},{tam},{base},&H00FFFFFF,{contorno},&H64000000,-1,0,0,0,100,100,0,0,1,{borda},{sombra},5,60,60,0,1\n\n"
            "[Events]\nFormat: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text\n")
-    cab = cab.replace("{tam}", str(int(tam))).replace("{fonte}", fonte or "Arial Black")
+    cab = (cab.replace("{tam}", str(int(tam))).replace("{fonte}", fonte or "Arial Black")
+           .replace("{base}", _cor_ass(e["base"])).replace("{contorno}", _cor_ass(e["contorno"]))
+           .replace("{borda}", str(e["borda"])).replace("{sombra}", str(e["sombra"])))
+    lim = int(e["grupo"])
     # palavras em ordem e sem uma começar antes da anterior terminar
     pal = []
     for a_, b_, p in sorted(palavras, key=lambda w: w[0]):
@@ -223,7 +297,7 @@ def escrever_ass(palavras, path, y, tam=92, cor="#FFD21E", fonte="Arial Black"):
     grupos, g = [], []
     for w in pal:
         fim_frase = g and g[-1][2].rstrip()[-1:] in ".!?,;:"
-        if g and (len(g) >= 3 or fim_frase or w[0] - g[0][0] > 1.4 or w[0] - g[-1][1] > 0.5):
+        if g and (len(g) >= lim or fim_frase or w[0] - g[0][0] > 1.4 or w[0] - g[-1][1] > 0.5):
             grupos.append(g)
             g = []
         g.append(w)
@@ -239,8 +313,13 @@ def escrever_ass(palavras, path, y, tam=92, cor="#FFD21E", fonte="Arial Black"):
                 fim = b_ + 0.3             # a última palavra fica um pouquinho na tela...
                 if prox is not None:
                     fim = min(fim, prox)   # ...mas some antes da próxima frase começar
-            txt = " ".join(("{\\c" + cor_ass + "}" + p.upper() + r"{\c&HFFFFFF&}") if j == k else p.upper()
-                           for j, (_, _, p) in enumerate(g))
+            up = (lambda t: t.upper()) if e["maiusculas"] else (lambda t: t)
+            pulo = int(e["pulo"])
+            liga = "{\\c" + cor_ass + (f"\\fscx{pulo}\\fscy{pulo}" if pulo != 100 else "") + "}"
+            desliga = "{\\c" + base_ass + ("\\fscx100\\fscy100" if pulo != 100 else "") + "}"
+            txt = " ".join((liga + up(p) + desliga) if j == k else up(p) for j, (_, _, p) in enumerate(g))
+            if e["brilho"]:
+                txt = "{\\blur" + str(e["brilho"]) + "}" + txt
             eventos.append([a_, fim, txt])
     # garantia final: nunca duas legendas ao mesmo tempo
     for i in range(len(eventos) - 1):
@@ -318,24 +397,29 @@ def encoder():
     return _ENC
 
 
-def _args_video(enc, previa=False):
+def _args_video(enc, previa=False, perfil="equilibrado"):
     if previa:
         return ["-c:v", "libx264", "-preset", "ultrafast", "-crf", "30"]
+    qual = perfil == "qualidade"
     if enc == "libx264":
-        return ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20"]
+        preset = {"rapido": "ultrafast", "qualidade": "medium"}.get(perfil, "veryfast")
+        return ["-c:v", "libx264", "-preset", preset, "-crf", "17" if qual else "20"]
+    taxa = "16M" if qual else "10M"
     if enc == "h264_amf":
-        return ["-c:v", "h264_amf", "-quality", "balanced", "-rc", "cbr", "-b:v", "10M"]
-    return ["-c:v", enc, "-b:v", "10M"]
+        return ["-c:v", "h264_amf", "-quality", {"rapido": "speed", "qualidade": "quality"}.get(perfil, "balanced"),
+                "-rc", "cbr", "-b:v", taxa]
+    return ["-c:v", enc, "-b:v", taxa]
 
 
 def montar(entrada, inicio, fim, saida, op, tmp, previa=False, enc="libx264"):
-    W, H = (540, 960) if previa else (1080, 1920)   # prévia em tamanho menor = bem mais leve
+    perfil = op.get("perfil", "equilibrado")
+    W, H = tamanho_previa(perfil) if previa else (1080, 1920)   # prévia em tamanho menor = bem mais leve
     """Monta o comando ffmpeg. op: layout, zoom, etiqueta, barra, palavras, fonte_baixo, canto, canto_tam."""
     dur = fim - inicio
     z = min(1.5, max(0.1, op.get("zoom", 1.0)))       # zoom do vídeo: 10% a 150%
     zc = min(1.5, max(0.1, op.get("zoom_cam", 1.0)))  # zoom da câmera/personagem: 10% a 150%
     lay = op.get("layout", "blur")
-    cmd = [FF, "-y", "-v", "error", *threads_ffmpeg(previa), "-ss", f"{inicio:.3f}", "-i", entrada]
+    cmd = [FF, "-y", "-v", "error", *threads_ffmpeg(previa, perfil), "-ss", f"{inicio:.3f}", "-i", entrada]
     n = 1
     fc = []
     y_leg = 1380
@@ -448,8 +532,8 @@ def montar(entrada, inicio, fim, saida, op, tmp, previa=False, enc="libx264"):
         pos = op.get("leg_pos", "auto")
         y_final = {"alta": int(1920 * 0.27), "meio": int(1920 * 0.5), "baixa": int(1920 * 0.70)}.get(pos, y_leg)
         escrever_ass(op["palavras"], os.path.join(tmp, "leg.ass"), y_final,
-                     {"P": 72, "M": 92, "G": 116}.get(op.get("leg_tam", "M"), 92), op.get("leg_cor", "#FFD21E"),
-                     op.get("leg_fonte", "Arial Black"))
+                     TAM_LEGENDA.get(op.get("leg_tam", "M"), 92), op.get("leg_cor", "#FFD21E"),
+                     op.get("leg_fonte", "Arial Black"), op.get("leg_estilo", "Gamer"))
         fc.append(f"[{ult}]ass=leg.ass[v_l]")
         ult = "v_l"
     if not previa and op.get("res") == 720:
@@ -466,7 +550,7 @@ def montar(entrada, inicio, fim, saida, op, tmp, previa=False, enc="libx264"):
             af.append("alimiter=limit=0.95")   # deixa mais alto sem estourar
     audio = ["-af", ",".join(af)] if af else []
     cmd += ["-t", f"{dur:.3f}", "-filter_complex", ";".join(fc), "-map", f"[{ult}]", "-map", "0:a?", *audio,
-            *_args_video(enc, previa), "-pix_fmt", "yuv420p", "-r", fps,
+            *_args_video(enc, previa, perfil), "-pix_fmt", "yuv420p", "-r", fps,
             "-c:a", "aac", "-b:a", "160k", *([] if previa else ["-movflags", "+faststart"]), saida]
     return cmd
 
@@ -480,7 +564,8 @@ def cortar(entrada, inicio, fim, saida, op, parar=None, previa=False, progresso=
     cmd = montar(entrada, inicio, fim, destino_tmp, op, tmp, previa, enc)
     cmd = cmd[:1] + ["-nostats", "-progress", "pipe:1"] + cmd[1:]
     dur = max(0.1, fim - inicio)
-    p = subprocess.Popen(cmd, cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.PIPE, creationflags=LEVE,
+    p = subprocess.Popen(cmd, cwd=tmp, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                         creationflags=prioridade(op.get("perfil", "equilibrado")),
                          text=True, errors="ignore")
     erros = []
 
@@ -522,6 +607,28 @@ def cortar(entrada, inicio, fim, saida, op, parar=None, previa=False, progresso=
     if progresso:
         progresso(1.0)
     return True
+
+
+def amostra_legenda(estilo, saida, fonte=None, cor=None, tam=None, texto="Esse corte ficou insano"):
+    """Imagem de exemplo de um estilo de legenda, desenhada pelo mesmo motor dos cortes (libass)."""
+    e = ESTILOS_LEGENDA.get(estilo, ESTILOS_LEGENDA["Gamer"])
+    pal = [(i * 0.5, i * 0.5 + 0.45, p) for i, p in enumerate(texto.split()[:e["grupo"]])]
+    tmp = tempfile.mkdtemp(prefix="amostra_")
+    # o 2º evento (palavra 2 destacada) no meio do tempo
+    escrever_ass(pal, os.path.join(tmp, "a.ass"), 960, TAM_LEGENDA.get(tam or e["tam"], 92), cor or e["cor"],
+                 fonte or e["fonte"], estilo)
+    t = 0.5 + 0.2 if len(pal) > 1 else 0.2
+    r = _run([FF, "-y", "-v", "error", "-f", "lavfi", "-i", "color=c=0x241a44:s=1080x1920:d=2",
+              "-vf", "ass=a.ass,crop=1080:420:0:750,scale=360:-2", "-ss", f"{t}", "-frames:v", "1", saida],
+             cwd=tmp, capture_output=True)
+    return r.returncode == 0
+
+
+def quadro(entrada, t, saida, largura=160):
+    """Um quadro do vídeo original (rápido: pula direto pro tempo)."""
+    r = _run([FF, "-y", "-v", "error", "-ss", f"{max(0, t):.2f}", "-i", entrada, "-frames:v", "1",
+              "-vf", f"scale={largura}:-2", saida], capture_output=True)
+    return r.returncode == 0 and os.path.exists(saida)
 
 
 def miniatura(entrada, t, op, saida):
@@ -784,7 +891,7 @@ def detectar_camera(path, total, pular_ini=0, pular_fim=0, n=24, progresso=None)
 
 
 # ---------------------------------------------------------------- atualização
-VERSAO = "1.22"
+VERSAO = "1.23"
 BETA = True
 REPO = "Jhonatan-slv/cortador_play"
 
