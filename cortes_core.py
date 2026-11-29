@@ -650,31 +650,71 @@ def _quadro_cinza(path, t, largura=640):
     return im
 
 
-def detectar_camera(path, total, pular_ini=0, pular_fim=0, n=28, progresso=None):
-    """Acha onde fica a webcam (rosto que aparece sempre no mesmo lugar) e a moldura dela.
-    Retorna (x, y, w, h) em frações do quadro, ou None."""
+def _caixa_moldura(E, quadros):
+    """Plano B (sem rosto): acha um retângulo de bordas paradas (moldura da webcam) com movimento dentro."""
     import cv2
-    casc = cv2.CascadeClassifier(os.path.join(cv2.data.haarcascades, "haarcascade_frontalface_default.xml"))
+    H0, W0 = E.shape
+    m = (E > 0.55).astype(np.uint8) * 255
+    m = cv2.dilate(m, np.ones((3, 3), np.uint8), iterations=1)
+    cont, _ = cv2.findContours(m, cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
+    mov = np.std(np.array(quadros, dtype=np.float32), axis=0)   # onde a imagem muda (pessoa se mexendo)
+    melhor, nota_m = None, 0
+    for c in cont:
+        x, y, w, h = cv2.boundingRect(c)
+        area = w * h / (W0 * H0)
+        if not (0.015 < area < 0.45) or not (0.45 < w / max(1, h) < 2.6):
+            continue
+        perim = 2 * (w + h)
+        if cv2.arcLength(c, True) < perim * 0.6:      # precisa parecer um retângulo de verdade
+            continue
+        dentro = mov[y + 2:y + h - 2, x + 2:x + w - 2]
+        if dentro.size == 0 or dentro.mean() < 6:
+            continue
+        canto = 1 + (min(x, W0 - x - w) < W0 * 0.12) + (min(y, H0 - y - h) < H0 * 0.12)
+        nota = area * canto * min(3, dentro.mean() / 10)
+        if nota > nota_m:
+            melhor, nota_m = (x, y, x + w, y + h), nota
+    return melhor
+
+
+def detectar_camera(path, total, pular_ini=0, pular_fim=0, n=24, progresso=None):
+    """Acha onde fica a webcam (pequena ou grande) e devolve a caixa (x, y, w, h) em frações do quadro,
+    já centralizada no rosto. Plano B: moldura retangular parada com movimento dentro."""
+    import cv2
+    pasta = cv2.data.haarcascades
+    cascs = [cv2.CascadeClassifier(os.path.join(pasta, nome)) for nome in
+             ("haarcascade_frontalface_default.xml", "haarcascade_frontalface_alt2.xml", "haarcascade_profileface.xml")]
     a, b = pular_ini + 1, max(pular_ini + 2, total - pular_fim - 1)
     quadros, faces = [], []
     for k, t in enumerate(np.linspace(a, b, n)):
-        g = _quadro_cinza(path, t)
+        g = _quadro_cinza(path, t, 960)      # resolução maior = acha câmeras pequenas
         if g is None:
             continue
         quadros.append(g)
         vistos = []
-        for img in (g, cv2.equalizeHist(g)):
-            for (x, y, w, h) in casc.detectMultiScale(img, 1.1, 4, minSize=(22, 22)):
-                c = (x + w / 2, y + h / 2)
-                if all(abs(c[0] - v[0]) > w * 0.5 or abs(c[1] - v[1]) > w * 0.5 for v in vistos):
-                    vistos.append(c)
-                    faces.append((len(quadros) - 1, c[0], c[1], w))
+        eq = cv2.equalizeHist(g)
+        # combinações que mais acham rosto (rápido); o de perfil só entra se nada foi achado ainda
+        pares = [(g, cascs[0]), (eq, cascs[0]), (eq, cascs[1])] + ([(eq, cascs[2])] if not faces else [])
+        for img, casc in pares:
+            if not casc.empty():
+                for (x, y, w, h) in casc.detectMultiScale(img, 1.1, 4, minSize=(14, 14)):
+                    c = (x + w / 2, y + h / 2)
+                    if all(abs(c[0] - v[0]) > w * 0.5 or abs(c[1] - v[1]) > w * 0.5 for v in vistos):
+                        vistos.append(c)
+                        faces.append((len(quadros) - 1, c[0], c[1], w))
         if progresso:
             progresso((k + 1) / n)
     if not quadros:
         return None
     H0, W0 = quadros[0].shape
-    # agrupa rostos pela posição; a webcam é o rosto que aparece no mesmo lugar em muitos quadros
+    E = np.mean([cv2.Canny(q, 60, 160) / 255.0 for q in quadros], 0)   # bordas paradas = moldura
+    E = cv2.dilate(E.astype(np.float32), np.ones((3, 3), np.uint8))     # junta bordas que caem entre 2 pixels
+
+    def frac(x0, y0, x1, y1):
+        x0, y0, x1, y1 = max(0, x0), max(0, y0), min(W0, x1), min(H0, y1)
+        return (x0 / W0, y0 / H0, (x1 - x0) / W0, (y1 - y0) / H0)
+
+    # agrupa rostos pela posição; a webcam é o rosto que aparece no mesmo lugar em vários quadros
     grupos = []
     for f, cx, cy, w in faces:
         for gr in grupos:
@@ -685,52 +725,66 @@ def detectar_camera(path, total, pular_ini=0, pular_fim=0, n=28, progresso=None)
                 break
         else:
             grupos.append({"cx": cx, "cy": cy, "w": w, "pts": [(f, cx, cy, w)]})
-    if not grupos:
-        return None
-    # bordas que ficam paradas o vídeo todo = moldura da webcam
-    E = np.mean([cv2.Canny(q, 60, 160) / 255.0 for q in quadros], 0)
 
     def caixa(cx, cy, fw):
         def borda(passos, linha):
             for p in passos:
-                if linha(p) > 0.45:
+                if linha(p) > 0.42:
                     return p
             return None
         y1, y2 = int(max(0, cy - fw)), int(min(H0, cy + fw))
         x1, x2 = int(max(0, cx - fw)), int(min(W0, cx + fw))
         col = lambda x: E[y1:y2, x].mean() if 0 <= x < W0 and y2 > y1 else 0
         lin = lambda y: E[y, x1:x2].mean() if 0 <= y < H0 and x2 > x1 else 0
-        lados = [borda(range(int(cx - fw * 0.55), -1, -1), col), borda(range(int(cx + fw * 0.55), W0), col),
-                 borda(range(int(cy - fw * 0.7), -1, -1), lin), borda(range(int(cy + fw * 0.7), H0), lin)]
+        lim = fw * 3.5                          # não procura moldura longe demais do rosto
+        lados = [borda(range(int(cx - fw * 0.55), max(-1, int(cx - lim)), -1), col),
+                 borda(range(int(cx + fw * 0.55), min(W0, int(cx + lim))), col),
+                 borda(range(int(cy - fw * 0.7), max(-1, int(cy - lim)), -1), lin),
+                 borda(range(int(cy + fw * 0.7), min(H0, int(cy + lim))), lin)]
         achou = sum(v is not None for v in lados)
         esq, dir_, cima, baixo = lados
-        # lado sem moldura: vai até a beira do quadro se estiver perto, senão estima pelo tamanho do rosto
-        esq = esq if esq is not None else (0 if cx - fw * 2.2 < 0 else cx - fw * 1.9)
-        dir_ = dir_ if dir_ is not None else (W0 if cx + fw * 2.2 > W0 else cx + fw * 1.9)
-        cima = cima if cima is not None else (0 if cy - fw * 1.7 < 0 else cy - fw * 1.4)
-        baixo = baixo if baixo is not None else (H0 if cy + fw * 2.3 > H0 else cy + fw * 2.0)
-        return [max(0, esq), max(0, cima), min(W0, dir_), min(H0, baixo)], achou
+        # lado sem moldura: espelha o lado oposto (se achou) ou estima pelo tamanho do rosto
+        if esq is None:
+            esq = cx - (dir_ - cx) if dir_ is not None else cx - fw * 1.6
+        if dir_ is None:
+            dir_ = cx + (cx - esq)
+        if cima is None:
+            cima = cy - (baixo - cy) * 0.8 if baixo is not None else cy - fw * 1.2
+        if baixo is None:
+            baixo = cy + (cy - cima) * 1.25
+        return [esq, cima, dir_, baixo], achou
 
     melhor, melhor_nota = None, -1
     for gr in grupos:
         nq = len({p[0] for p in gr["pts"]})
-        box, achou = caixa(gr["cx"], gr["cy"], gr["w"])
-        if not (nq >= max(3, int(0.2 * len(quadros))) or (achou >= 3 and nq >= 1)):
+        if nq < max(2, int(0.12 * len(quadros))):
             continue
+        box, achou = caixa(gr["cx"], gr["cy"], gr["w"])
         nota = nq + 4 * achou
         if nota > melhor_nota:
             melhor, melhor_nota = (box, gr), nota
-    if not melhor:
-        return None
-    (esq, cima, dir_, baixo), gr = melhor
-    fw = gr["w"]
-    if dir_ - esq < fw * 1.4 or baixo - cima < fw * 1.4:
-        return None
-    return (esq / W0, cima / H0, (dir_ - esq) / W0, (baixo - cima) / H0)
+    if melhor:
+        (esq, cima, dir_, baixo), gr = melhor
+        cx, cy, fw = gr["cx"], gr["cy"], gr["w"]
+        # centraliza no rosto: mesma distância pros dois lados, sem sair da moldura nem do quadro
+        meia = min(cx - esq, dir_ - cx, cx, W0 - cx)
+        meia = max(meia, min(fw * 0.8, cx, W0 - cx))
+        esq, dir_ = cx - meia, cx + meia
+        # na vertical: rosto um pouco acima do meio, sem sair da moldura nem do quadro
+        acima = min(cy - cima, cy, (baixo - cy) / 1.25 if baixo > cy else cy - cima)
+        abaixo = min(baixo - cy, H0 - cy, acima * 1.25)
+        acima = min(acima, abaixo / 1.25) if abaixo > 0 else acima
+        acima, abaixo = max(acima, min(fw * 0.7, cy)), max(abaixo, min(fw * 0.9, H0 - cy))
+        return frac(esq, cy - acima, dir_, cy + abaixo)
+    # plano B: moldura retangular com alguém se mexendo dentro
+    r = _caixa_moldura(E, quadros)
+    if r:
+        return frac(*r)
+    return None
 
 
 # ---------------------------------------------------------------- atualização
-VERSAO = "1.20"
+VERSAO = "1.21"
 BETA = True
 REPO = "Jhonatan-slv/cortador_play"
 

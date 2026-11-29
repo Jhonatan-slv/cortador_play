@@ -1,6 +1,8 @@
 ## Novidades
-- "Pular início" e "Pular fim" agora começam em 0 — ajuste conforme o seu vídeo
-- (v1.19) Zoom do vídeo e da câmera de 10% a 150%, volume de 0% a 200%, escolha da fonte da legenda e cortes de 120s
+- Webcam automática acha câmeras pequenas, grandes e redondas (como de PNGtuber)
+- A câmera agora fica sempre centralizada na parte de baixo, com o rosto no meio
+- Se não achar rosto, procura a moldura da câmera no vídeo
+- Busca da câmera mais rápida
 
 ## Como instalar
 Baixe o `Instalar_CortadorPlay.exe` abaixo e abra.
