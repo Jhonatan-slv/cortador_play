@@ -74,6 +74,16 @@ def salvar_pref(**kw):
     salvar_config(pref=p)
 
 
+def recentes():
+    return [r for r in ler_config().get("recentes", []) if os.path.exists(r.get("arq", ""))]
+
+
+def adicionar_recente(arq):
+    lista = [r for r in ler_config().get("recentes", []) if r.get("arq") != arq]
+    lista.insert(0, {"arq": arq, "data": time.strftime("%d/%m %H:%M")})
+    salvar_config(recentes=lista[:40])
+
+
 def salvar_config(**kw):
     c = ler_config()
     c.update(kw)
@@ -519,6 +529,264 @@ class JanelaConfig(ctk.CTkToplevel):
         threading.Thread(target=job, daemon=True).start()
 
 
+def miniatura_video(arq, largura=160):
+    """Primeiro quadro (no 1s) do corte salvo, guardado em cache."""
+    cache = os.path.join(os.path.dirname(CONFIG), "miniaturas")
+    os.makedirs(cache, exist_ok=True)
+    chave = str(abs(hash((arq, os.path.getmtime(arq))))) + ".jpg"
+    dest = os.path.join(cache, chave)
+    if not os.path.exists(dest):
+        subprocess.run([cc.FF, "-y", "-v", "error", "-ss", "1", "-i", arq, "-frames:v", "1", "-vf", f"scale={largura}:-2", dest],
+                       creationflags=cc.LEVE)
+    try:
+        im = Image.open(dest)
+        im.load()
+        return im
+    except Exception:
+        return Image.new("RGB", (largura, int(largura * 16 / 9)), FUNDO2)
+
+
+class MiniPlayer:
+    """Toca um vídeo num tk.Label (imagem) + som pelo Windows."""
+
+    def __init__(self, master, label, w, h, ao_mudar=None):
+        self.master, self.label, self.w, self.h, self.ao_mudar = master, label, w, h, ao_mudar
+        self.proc, self.gen, self.arq, self.frame, self.rodando, self.dur = None, 0, None, None, False, 0
+        self.t0 = self.pos = 0.0
+        self._img = None
+        self._loop()
+
+    def abrir(self, arq):
+        self.parar()
+        self.arq = arq
+        try:
+            self.dur = cc.duracao(arq)
+        except Exception:
+            self.dur = 0
+        self.tocar(0)
+
+    def tocar(self, pos=0.0):
+        self.parar()
+        self.gen += 1
+        g, arq = self.gen, self.arq
+        if sys.platform == "win32":
+            def som():
+                try:
+                    import winsound
+                    wav = os.path.join(tempfile.gettempdir(), f"galeria_som_{g}.wav")
+                    subprocess.run([cc.FF, "-y", "-v", "error", "-ss", f"{pos:.2f}", "-i", arq, "-vn", "-ac", "2", "-ar", "44100", wav],
+                                   creationflags=cc.LEVE)
+                    if g == self.gen:
+                        self.t0 = time.time() - (self.pos - pos)
+                        winsound.PlaySound(wav, winsound.SND_FILENAME | winsound.SND_ASYNC)
+                except Exception:
+                    pass
+            threading.Thread(target=som, daemon=True).start()
+        p = subprocess.Popen([cc.FF, "-v", "error", "-threads", "1", "-ss", f"{pos:.2f}", "-i", arq, "-an", "-vf",
+                              f"scale={self.w}:{self.h}:force_original_aspect_ratio=decrease,pad={self.w}:{self.h}:(ow-iw)/2:(oh-ih)/2,fps=30",
+                              "-f", "rawvideo", "-pix_fmt", "rgb24", "-"],
+                             stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, creationflags=cc.LEVE)
+        self.proc, self.pos, self.t0, self.rodando = p, pos, time.time() - 0, True
+        ini = pos
+
+        def ler():
+            n, i = self.w * self.h * 3, 0
+            while g == self.gen:
+                buf = p.stdout.read(n)
+                if len(buf) < n:
+                    break
+                espera = self.t0 + i / 30 - time.time()
+                if espera > 0:
+                    time.sleep(espera)
+                if g == self.gen:
+                    self.frame = buf
+                    self.pos = ini + i / 30
+                i += 1
+            if g == self.gen:
+                self.rodando = False
+        threading.Thread(target=ler, daemon=True).start()
+
+    def parar(self):
+        self.gen += 1
+        self.rodando = False
+        if self.proc and self.proc.poll() is None:
+            self.proc.kill()
+        if sys.platform == "win32":
+            try:
+                import winsound
+                winsound.PlaySound(None, 0)
+            except Exception:
+                pass
+
+    def play_pause(self):
+        if self.rodando:
+            self.parar()
+        elif self.arq:
+            self.tocar(0 if self.pos >= self.dur - 0.2 else self.pos)
+
+    def _loop(self):
+        try:
+            if self.frame:
+                buf, self.frame = self.frame, None
+                self._img = ImageTk.PhotoImage(Image.frombytes("RGB", (self.w, self.h), buf))
+                self.label.configure(image=self._img, text="")
+            if self.ao_mudar:
+                self.ao_mudar(self)
+            self.master.after(30, self._loop)
+        except Exception:
+            pass
+
+
+class JanelaPronto(ctk.CTkToplevel):
+    """Aviso de cortes prontos, no visual do app."""
+
+    def __init__(self, app, salvos, pasta):
+        super().__init__(app)
+        self.app, self.salvos, self.pasta = app, salvos, pasta
+        self.title("Cortes prontos")
+        self.configure(fg_color=BG)
+        self.resizable(False, False)
+        app.update_idletasks()
+        w, h = 520, 470
+        x = app.winfo_rootx() + (app.winfo_width() - w) // 2
+        y = app.winfo_rooty() + (app.winfo_height() - h) // 3
+        self.geometry(f"{w}x{h}+{max(0, x)}+{max(0, y)}")
+        self.transient(app)
+        self.after(150, lambda: (self.lift(), self.focus_force()))
+        caixa = ctk.CTkFrame(self, fg_color=CARD, corner_radius=18, border_width=2, border_color=PINK)
+        caixa.pack(fill="both", expand=True, padx=14, pady=14)
+        ctk.CTkLabel(caixa, text="✅", font=ctk.CTkFont(size=44)).pack(pady=(18, 0))
+        n = len(salvos)
+        ctk.CTkLabel(caixa, text=f"{n} CORTE{'S' if n != 1 else ''} PRONTO{'S' if n != 1 else ''}!",
+                     font=ctk.CTkFont(size=22, weight="bold"), text_color=TITULO).pack()
+        ctk.CTkLabel(caixa, text="Já estão no tamanho certo pra TikTok, Reels e Shorts.", text_color=SUB).pack(pady=(2, 10))
+        faixa = ctk.CTkFrame(caixa, fg_color="transparent")
+        faixa.pack()
+        for arq in salvos[:4]:
+            im = miniatura_video(arq, 120)
+            ctk.CTkLabel(faixa, text="", image=ctk.CTkImage(im, size=(68, int(68 * im.height / im.width)))).pack(side="left", padx=4)
+        if n > 4:
+            ctk.CTkLabel(faixa, text=f"+{n - 4}", text_color=SUB, font=ctk.CTkFont(size=16, weight="bold")).pack(side="left", padx=6)
+        ctk.CTkLabel(caixa, text=f"📁 {pasta}", text_color=SUB, wraplength=440).pack(pady=(10, 4))
+        bts = ctk.CTkFrame(caixa, fg_color="transparent")
+        bts.pack(side="bottom", fill="x", padx=22, pady=(4, 18))
+        l = ctk.CTkFrame(bts, fg_color="transparent")
+        l.pack(fill="x")
+        ctk.CTkButton(l, text="📁  ABRIR PASTA", height=44, font=ctk.CTkFont(size=15, weight="bold"), fg_color=PINK,
+                      hover_color=PINK_H, command=self.abrir_pasta).pack(side="left", fill="x", expand=True)
+        ctk.CTkButton(l, text="🖼  VER NA GALERIA", height=44, font=ctk.CTkFont(size=15, weight="bold"), fg_color=BTN,
+                      hover_color=BTN_H, text_color=TITULO, command=self.galeria).pack(side="left", fill="x", expand=True, padx=(8, 0))
+        ctk.CTkButton(bts, text="OK", height=36, fg_color="transparent", hover_color=HOVER2, text_color=TITULO,
+                      border_width=2, border_color=BORDA, font=ctk.CTkFont(size=14, weight="bold"),
+                      command=self.destroy).pack(fill="x", pady=(10, 0))
+
+    def abrir_pasta(self):
+        if sys.platform == "win32" and os.path.isdir(self.pasta):
+            os.startfile(self.pasta)
+        self.destroy()
+
+    def galeria(self):
+        self.destroy()
+        JanelaGaleria(self.app)
+
+
+class JanelaGaleria(ctk.CTkToplevel):
+    """🖼 Galeria dos cortes salvos recentemente, com player."""
+    PW_, PH_ = 270, 480
+
+    def __init__(self, app):
+        super().__init__(app)
+        self.app = app
+        self.title("Galeria - cortes recentes")
+        self.configure(fg_color=BG)
+        app.update_idletasks()
+        w, h = 1000, 640
+        x = app.winfo_rootx() + (app.winfo_width() - w) // 2
+        y = app.winfo_rooty() + (app.winfo_height() - h) // 4
+        self.geometry(f"{w}x{h}+{max(0, x)}+{max(0, y)}")
+        self.transient(app)
+        self.after(150, lambda: (self.lift(), self.focus_force()))
+        topo = ctk.CTkFrame(self, fg_color="transparent")
+        topo.pack(fill="x", padx=20, pady=(14, 6))
+        ctk.CTkLabel(topo, text="🖼  Cortes recentes", font=ctk.CTkFont(size=20, weight="bold"), text_color=TITULO).pack(side="left")
+        ctk.CTkButton(topo, text="📁 Abrir pasta", width=120, fg_color=BTN, hover_color=BTN_H, text_color=TITULO,
+                      command=self.abrir_pasta).pack(side="right")
+        corpo = ctk.CTkFrame(self, fg_color="transparent")
+        corpo.pack(fill="both", expand=True, padx=14, pady=(0, 14))
+        self.grade = ctk.CTkScrollableFrame(corpo, fg_color=CARD, corner_radius=14)
+        self.grade.pack(side="left", fill="both", expand=True, padx=(0, 10))
+        lado = ctk.CTkFrame(corpo, fg_color=CARD, corner_radius=14, width=self.PW_ + 30)
+        lado.pack(side="left", fill="y")
+        quadro = tk.Frame(lado, width=self.PW_, height=self.PH_, bg=FUNDO2)
+        quadro.pack(padx=15, pady=(15, 6))
+        quadro.pack_propagate(False)
+        self.tela = tk.Label(quadro, text="Escolha um corte\npra assistir", fg=SUB, bg=FUNDO2, font=("Segoe UI", 11))
+        self.tela.pack(fill="both", expand=True)
+        l = ctk.CTkFrame(lado, fg_color="transparent")
+        l.pack(fill="x", padx=15)
+        self.bt_play = ctk.CTkButton(l, text="▶", width=40, fg_color=PINK, hover_color=PINK_H, command=self.play_pause)
+        self.bt_play.pack(side="left")
+        self.lb_tempo = ctk.CTkLabel(l, text="", text_color=TXT)
+        self.lb_tempo.pack(side="left", padx=8)
+        self.lb_nome = ctk.CTkLabel(lado, text="", text_color=SUB, wraplength=self.PW_)
+        self.lb_nome.pack(padx=15, pady=(4, 0))
+        self.player = MiniPlayer(self, self.tela, self.PW_, self.PH_, self._atualizar)
+        self.sel = None
+        self.protocol("WM_DELETE_WINDOW", self.fechar)
+        self._montar()
+
+    def _montar(self):
+        lista = recentes()
+        if not lista:
+            ctk.CTkLabel(self.grade, text="Nenhum corte salvo ainda.\nOs cortes que você salvar aparecem aqui.",
+                         text_color=SUB).pack(pady=40)
+            return
+        for i, r in enumerate(lista):
+            card = ctk.CTkFrame(self.grade, fg_color=PAINEL, corner_radius=12, width=150, height=330)
+            card.grid(row=i // 4, column=i % 4, padx=7, pady=7)
+            card.pack_propagate(False)
+            im = miniatura_video(r["arq"], 160)
+            img = ctk.CTkLabel(card, text="", image=ctk.CTkImage(im, size=(130, int(130 * im.height / im.width))), cursor="hand2")
+            img.pack(pady=(8, 4))
+            img.bind("<Button-1>", lambda e, a=r["arq"]: self.assistir(a))
+            nome = os.path.basename(r["arq"])
+            ctk.CTkLabel(card, text=nome if len(nome) < 20 else nome[:18] + "…", text_color=TITULO,
+                         font=ctk.CTkFont(size=12, weight="bold")).pack()
+            ctk.CTkLabel(card, text=r.get("data", ""), text_color=SUB, font=ctk.CTkFont(size=11)).pack()
+            l = ctk.CTkFrame(card, fg_color="transparent")
+            l.pack(pady=(2, 0))
+            ctk.CTkButton(l, text="▶", width=40, height=26, fg_color=PINK, hover_color=PINK_H,
+                          command=lambda a=r["arq"]: self.assistir(a)).pack(side="left", padx=2)
+            ctk.CTkButton(l, text="📁", width=40, height=26, fg_color=BTN, hover_color=BTN_H, text_color=TITULO,
+                          command=lambda a=r["arq"]: self.mostrar_no_explorer(a)).pack(side="left", padx=2)
+
+    def assistir(self, arq):
+        self.sel = arq
+        self.lb_nome.configure(text=os.path.basename(arq))
+        self.player.abrir(arq)
+
+    def play_pause(self):
+        self.player.play_pause()
+
+    def _atualizar(self, p):
+        if p.arq:
+            self.bt_play.configure(text="⏸" if p.rodando else "▶")
+            self.lb_tempo.configure(text=f"{cc.fmt(p.pos)} / {cc.fmt(p.dur)}")
+
+    def mostrar_no_explorer(self, arq):
+        if sys.platform == "win32":
+            subprocess.Popen(["explorer", "/select,", os.path.normpath(arq)])
+
+    def abrir_pasta(self):
+        p = self.sel and os.path.dirname(self.sel) or self.app.saida
+        if p and os.path.isdir(p) and sys.platform == "win32":
+            os.startfile(p)
+
+    def fechar(self):
+        self.player.parar()
+        self.destroy()
+
+
 class JanelaAtualizacao(ctk.CTkToplevel):
     """Aviso de versão nova, no visual do app."""
 
@@ -685,6 +953,8 @@ class App(ctk.CTk):
             ctk.CTkLabel(topo, text=" BETA ", font=ctk.CTkFont(size=13, weight="bold"), text_color="#1a1033",
                          fg_color=YEL, corner_radius=8).pack(side="left", padx=10, pady=(6, 0))
         ctk.CTkLabel(topo, text=f"Shorts • TikTok • Reels  (1080x1920)   v{cc.VERSAO}{' beta' if getattr(cc, 'BETA', False) else ''}", text_color=SUB2).pack(side="right")
+        ctk.CTkButton(topo, text="🖼", width=42, height=36, font=ctk.CTkFont(size=19), fg_color=BTN, hover_color=BTN_H,
+                      text_color=TITULO, command=lambda: JanelaGaleria(self)).pack(side="right", padx=(8, 0))
         ctk.CTkButton(topo, text="⚙", width=42, height=36, font=ctk.CTkFont(size=20), fg_color=BTN, hover_color=BTN_H,
                       text_color=TITULO, command=lambda: JanelaConfig(self)).pack(side="right", padx=(14, 0))
 
@@ -1458,6 +1728,7 @@ class App(ctk.CTk):
 
         def job():
             feitos = 0
+            usados, salvos = set(), []
             try:
                 if legendas:
                     if self.legendador is None:
@@ -1478,7 +1749,7 @@ class App(ctk.CTk):
                     if legendas:
                         self.status(f"Escrevendo legendas {base_txt}...", k / len(escolhidos))
                         op["palavras"] = self._palavras(s)
-                    saida = os.path.join(pasta, self._nome_arquivo(prefixo, i))
+                    saida = self._caminho_livre(pasta, self._nome_arquivo(prefixo, i), usados)
                     tot = len(escolhidos)
 
                     def prog(f, k=k, base_txt=base_txt):
@@ -1487,11 +1758,13 @@ class App(ctk.CTk):
                     prog(0)
                     if cc.cortar(self.video, s["inicio"], s["fim"], saida, op, parar=lambda: self.cancelar, progresso=prog):
                         feitos += 1
+                        salvos.append(saida)
+                        adicionar_recente(saida)
                 if self.cancelar:
                     self.status(f"Cancelado. {feitos} corte(s) prontos em: {pasta}", 0)
                 else:
                     self.status(f"Pronto! {feitos} corte(s) salvos em: {pasta}", 1)
-                    self.after(0, lambda: messagebox.showinfo("Cortador Play", f"{feitos} corte(s) prontos!\n\n{pasta}"))
+                    self.after(0, lambda: JanelaPronto(self, salvos, pasta))
             except Exception as e:
                 traceback.print_exc()
                 self.status("Deu erro ao cortar.", 0)
@@ -1517,6 +1790,16 @@ class App(ctk.CTk):
             nome = f"{tipo}_{n:02d}"
         nome = "".join(c for c in nome if c not in '\\/:*?"<>|').strip() or f"{tipo}_{n:02d}"
         return nome + ".mp4"
+
+    def _caminho_livre(self, pasta, nome, usados):
+        """Nunca sobrescreve: se o nome já existe (ou já foi usado neste lote), vira 'nome (2).mp4'."""
+        base, ext = os.path.splitext(nome)
+        caminho, k = os.path.join(pasta, nome), 2
+        while caminho in usados or os.path.exists(caminho):
+            caminho = os.path.join(pasta, f"{base} ({k}){ext}")
+            k += 1
+        usados.add(caminho)
+        return caminho
 
     def reiniciar(self):
         """Fecha e abre o app de novo (pra aplicar o tema)."""
