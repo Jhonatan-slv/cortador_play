@@ -2262,6 +2262,8 @@ class App(ctk.CTk):
                     self.status("✅ Download concluído!", 1)
 
                 def pronto():
+                    self._travar(False)                 # sai do modo "ocupado" antes de abrir o vídeo
+                    self.bt_baixar.configure(state="normal")
                     for e in (self.pini, self.pfim):
                         e.delete(0, "end")
                         e.insert(0, "0")
