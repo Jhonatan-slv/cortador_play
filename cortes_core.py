@@ -430,14 +430,20 @@ def montar(entrada, inicio, fim, saida, op, tmp, previa=False, enc="libx264"):
                   f"[b]scale=-2:{hh},crop='min(iw,{W})':'min(ih,{H})'[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2[v]")
         y_leg = 1350
     elif lay == "dividida":
-        HT = H // 2
-        ww = max(2, int(W * z) // 2 * 2)
         pp = pasta_personagem()
         fonte = op.get("fonte_baixo", "camera")
         usa_personagem = fonte == "personagem" and pp
         cam = op.get("cam_box") if fonte == "camera" else None
         if fonte == "camera" and not cam:
             fonte = "canto"
+        HB = H // 2                       # altura da parte de baixo
+        if fonte == "camera" and not usa_personagem:
+            # a parte de baixo fica do formato da própria webcam: ela aparece inteira, na largura toda
+            sw, sh = op.get("src_wh") or (1920, 1080)
+            prop = max(0.3, (cam[2] * sw) / max(1e-6, cam[3] * sh))
+            HB = int(min(H * 0.55, max(H * 0.28, W / prop))) // 2 * 2
+        HT = H - HB                       # altura da parte de cima (o vídeo)
+        ww = max(2, int(W * z) // 2 * 2)
         # em cima: o vídeo inteiro (com fundo desfocado preenchendo o resto)
         sp = "split=3[t0][t1][g1]"
         fc.append(f"[0:v]{sp};"
@@ -445,11 +451,14 @@ def montar(entrada, inicio, fim, saida, op, tmp, previa=False, enc="libx264"):
                   f"[t1]scale={ww}:-2,crop='min(iw,{W})':'min(ih,{HT})'[tf];[tb][tf]overlay=(W-w)/2:(H-h)/2[topo]")
 
         def caber(rotulo_in, rotulo_out):
-            # mostra a região inteira, sem cortar, com o mesmo fundo desfocado atrás
+            if zc >= 0.999:
+                # 100% ou mais: a região preenche a parte de baixo inteira (sem borda desfocada)
+                return (f"[{rotulo_in}]scale={max(2, int(W * zc))}:{max(2, int(HB * zc))}:force_original_aspect_ratio=increase,"
+                        f"crop={W}:{HB}[{rotulo_out}]")
+            # menos de 100%: mostra menor, com o fundo desfocado atrás
             return (f"[{rotulo_in}]split=2[{rotulo_out}a][{rotulo_out}b];"
-                    f"[{rotulo_out}a]scale={W}:{HT}:force_original_aspect_ratio=increase,crop={W}:{HT},boxblur=20:2,eq=brightness=-0.12[{rotulo_out}c];"
-                    f"[{rotulo_out}b]scale={max(2, int(W * zc))}:{max(2, int(HT * zc))}:force_original_aspect_ratio=decrease,"
-                    f"crop='min(iw,{W})':'min(ih,{HT})'[{rotulo_out}d];"
+                    f"[{rotulo_out}a]scale={W}:{HB}:force_original_aspect_ratio=increase,crop={W}:{HB},boxblur=20:2,eq=brightness=-0.12[{rotulo_out}c];"
+                    f"[{rotulo_out}b]scale={max(2, int(W * zc))}:{max(2, int(HB * zc))}:force_original_aspect_ratio=decrease[{rotulo_out}d];"
                     f"[{rotulo_out}c][{rotulo_out}d]overlay=(W-w)/2:(H-h)/2[{rotulo_out}]")
         if usa_personagem:
             # imagens do mesmo tamanho (a de boca fechada manda) numa sequência com os tempos de cada uma
@@ -482,10 +491,10 @@ def montar(entrada, inicio, fim, saida, op, tmp, previa=False, enc="libx264"):
             i_p = n
             n += 1
             # fundo: o próprio vídeo desfocado; o personagem (com ou sem transparência) por cima, inteiro
-            fc.append(f"[g1]scale={W}:{HT}:force_original_aspect_ratio=increase,crop={W}:{HT},boxblur=20:2,"
+            fc.append(f"[g1]scale={W}:{HB}:force_original_aspect_ratio=increase,crop={W}:{HB},boxblur=20:2,"
                       f"eq=brightness=-0.15[pbg]")
-            fc.append(f"[{i_p}:v]fps=30,scale={max(2, int(W * zc))}:{max(2, int(HT * zc))}:force_original_aspect_ratio=decrease,"
-                      f"crop='min(iw,{W})':'min(ih,{HT})',format=rgba[pimg];"
+            fc.append(f"[{i_p}:v]fps=30,scale={max(2, int(W * zc))}:{max(2, int(HB * zc))}:force_original_aspect_ratio=decrease,"
+                      f"crop='min(iw,{W})':'min(ih,{HB})',format=rgba[pimg];"
                       f"[pbg][pimg]overlay=(W-w)/2:H-h:eof_action=repeat[baixo]")
         elif fonte == "camera":
             fx, fy, fw, fh = cam
@@ -494,10 +503,10 @@ def montar(entrada, inicio, fim, saida, op, tmp, previa=False, enc="libx264"):
         else:
             cx, cy = CANTOS.get(op.get("canto", "Superior direito"), CANTOS["Superior direito"])
             s_ = op.get("canto_tam", 0.30)
-            fc.append(f"[g1]crop=w='ih*{s_}*{W / HT:.4f}':h='ih*{s_}':x='{cx}':y='{cy}'[cam]")
+            fc.append(f"[g1]crop=w='ih*{s_}*{W / HB:.4f}':h='ih*{s_}':x='{cx}':y='{cy}'[cam]")
             fc.append(caber("cam", "baixo"))
         fc.append(f"[topo][baixo]vstack,drawbox=x=0:y={HT - 5}:w={W}:h=10:color=0xFF3CC8@1:t=fill[v]")
-        y_leg = 960   # coordenadas 1080x1920 da legenda (meio da tela)
+        y_leg = int(HT * 1920 / H)   # coordenadas 1080x1920 da legenda (na linha que divide)
     else:
         ww = max(2, int(W * z) // 2 * 2)
         fc.append(f"[0:v]split=2[a][b];"
@@ -866,10 +875,20 @@ def detectar_camera(path, total, pular_ini=0, pular_fim=0, n=24, progresso=None)
         col = lambda x: E[y1:y2, x].mean() if 0 <= x < W0 and y2 > y1 else 0
         lin = lambda y: E[y, x1:x2].mean() if 0 <= y < H0 and x2 > x1 else 0
         lim = fw * 3.5                          # não procura moldura longe demais do rosto
-        lados = [borda(range(int(cx - fw * 0.55), max(-1, int(cx - lim)), -1), col),
-                 borda(range(int(cx + fw * 0.55), min(W0, int(cx + lim))), col),
-                 borda(range(int(cy - fw * 0.7), max(-1, int(cy - lim)), -1), lin),
-                 borda(range(int(cy + fw * 0.7), min(H0, int(cy + lim))), lin)]
+        # começa a procurar logo na beirada do rosto (rosto grande pode ficar bem perto da moldura)
+        lados = [borda(range(int(cx - fw * 0.52), max(-1, int(cx - lim)), -1), col),
+                 borda(range(int(cx + fw * 0.52), min(W0, int(cx + lim))), col),
+                 borda(range(int(cy - fw * 0.52), max(-1, int(cy - lim)), -1), lin),
+                 borda(range(int(cy + fw * 0.6), min(H0, int(cy + lim))), lin)]
+        # webcam encostada na beirada do vídeo: a própria beirada é a moldura
+        if lados[0] is None and cx - lim <= 0:
+            lados[0] = 0
+        if lados[1] is None and cx + lim >= W0:
+            lados[1] = W0
+        if lados[2] is None and cy - lim <= 0:
+            lados[2] = 0
+        if lados[3] is None and cy + lim >= H0:
+            lados[3] = H0
         achou = sum(v is not None for v in lados)
         esq, dir_, cima, baixo = lados
         # lado sem moldura: espelha o lado oposto (se achou) ou estima pelo tamanho do rosto
@@ -895,6 +914,12 @@ def detectar_camera(path, total, pular_ini=0, pular_fim=0, n=24, progresso=None)
     if melhor:
         (esq, cima, dir_, baixo), gr = melhor
         cx, cy, fw = gr["cx"], gr["cy"], gr["w"]
+        _, achou = caixa(cx, cy, fw)
+        larg, alt = dir_ - esq, baixo - cima
+        if achou == 4 and larg > fw * 1.3 and alt > fw * 1.2:
+            # achou a moldura inteira: recorta exatamente a webcam, no formato dela (tira a linha da borda)
+            m = max(2, int(min(larg, alt) * 0.015))
+            return frac(esq + m, cima + m, dir_ - m, baixo - m)
         # centraliza no rosto: mesma distância pros dois lados, sem sair da moldura nem do quadro
         meia = min(cx - esq, dir_ - cx, cx, W0 - cx)
         meia = max(meia, min(fw * 0.8, cx, W0 - cx))

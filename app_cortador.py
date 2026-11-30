@@ -2074,6 +2074,7 @@ class App(ctk.CTk):
                 "volume": self.volume.get() / 100, "barra": self.barra_on.get(),
                 "fonte_baixo": self._fonte_baixo(),
                 "cam_box": self.cam_box if self.cam_video == self.video else None,
+                "src_wh": (self.info.get("w") or 1920, self.info.get("h") or 1080),
                 **self._opcoes_pref(),
                 "canto": self.canto.get(), "canto_tam": self.ctam.get() / 100}
 
