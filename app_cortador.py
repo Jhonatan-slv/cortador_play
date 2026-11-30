@@ -2833,7 +2833,7 @@ class App(ctk.CTk):
 
         def job():
             feitos, t0 = 0, time.time()
-            usados, salvos = set(), []
+            usados, salvos, falhas = set(), [], []
             try:
                 if legendas:
                     if self.legendador is None:
@@ -2863,16 +2863,28 @@ class App(ctk.CTk):
                         resta = f"  •  falta ~{mmss(passou / geral - passou)}" if geral > 0.05 else ""
                         self.status(f"Salvando corte {base_txt}...  {int(f * 100)}%   (total: {int(geral * 100)}%{resta})", geral)
                     prog(0)
-                    if cc.cortar(self.video, s["inicio"], s["fim"], saida, op, parar=lambda: self.cancelar, progresso=prog):
+                    try:
+                        ok = cc.cortar(self.video, s["inicio"], s["fim"], saida, op, parar=lambda: self.cancelar, progresso=prog)
+                    except Exception as e:      # um corte com problema não para os outros
+                        traceback.print_exc()
+                        falhas.append(f"{os.path.basename(saida)}: {str(e)[-200:]}")
+                        continue
+                    if ok:
                         feitos += 1
                         salvos.append(saida)
                         adicionar_recente(saida, s["fim"] - s["inicio"])
                 gasto = time.time() - t0
+                if falhas:
+                    lista = "\n\n".join(falhas[:5])
+                    self.after(0, lambda: messagebox.showwarning(
+                        "Cortador Play", f"{len(falhas)} corte(s) não deram certo (os outros foram salvos):\n\n{lista}"))
                 if self.cancelar:
                     self.status(f"Cancelado. {feitos} corte(s) prontos em: {pasta}", 0)
-                else:
+                elif salvos:
                     self.status(f"Pronto! {feitos} corte(s) salvos em: {pasta}", 1)
                     self.after(0, lambda: JanelaPronto(self, salvos, pasta, gasto))
+                else:
+                    self.status("Nenhum corte foi salvo. Você pode tentar de novo.", 0)
             except Exception as e:
                 traceback.print_exc()
                 erro = str(e)

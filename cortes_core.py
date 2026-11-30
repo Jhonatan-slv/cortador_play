@@ -603,10 +603,32 @@ def cortar(entrada, inicio, fim, saida, op, parar=None, previa=False, progresso=
             _ENC = "libx264"
             return cortar(entrada, inicio, fim, saida, op, parar, previa, progresso)
         raise RuntimeError(err.strip()[-700:] or "ffmpeg falhou")
-    os.replace(destino_tmp, saida)
+    _trocar_nome(destino_tmp, saida)
     if progresso:
         progresso(1.0)
     return True
+
+
+def _trocar_nome(origem, destino, espera=30):
+    """Dá o nome final ao corte. Se o antivírus ou o OneDrive estiver segurando o arquivo novo
+    (erro 'arquivo sendo usado por outro processo'), espera e tenta de novo; no fim, copia."""
+    import shutil
+    fim = time.time() + espera
+    pausa = 0.3
+    while True:
+        try:
+            os.replace(origem, destino)
+            return
+        except PermissionError:
+            if time.time() > fim:
+                break
+            time.sleep(pausa)
+            pausa = min(2.0, pausa * 1.5)
+    shutil.copyfile(origem, destino)      # último recurso: copia com o nome certo
+    try:
+        os.remove(origem)
+    except OSError:
+        pass
 
 
 def amostra_legenda(estilo, saida, fonte=None, cor=None, tam=None, texto="Esse corte ficou insano"):
