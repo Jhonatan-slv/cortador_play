@@ -1686,7 +1686,7 @@ class App(ctk.CTk):
         if e["etq"]:
             self.etq.insert(0, e["etq"])
         self.etq.pack(anchor="w")
-        self.etq.bind("<KeyRelease>", lambda ev: self._estado_mudou())
+        self.etq.bind("<KeyRelease>", lambda ev: (self._estado_mudou(), self._previa_depois()))
         ctk.CTkLabel(self.box_etq, text="Aparece no topo do corte. Em 'Dividir vídeo' soma ' • PARTE 1, 2, 3...' sozinho.",
                      text_color=SUB, wraplength=360, justify="left", anchor="w").pack(anchor="w", pady=(2, 0))
         self.box_extra_av = ctk.CTkFrame(c, fg_color="transparent")
@@ -2067,6 +2067,12 @@ class App(ctk.CTk):
         self.lb_leg.configure(text=f"Estilo {p['leg_estilo']}, letra {tam}. Na 1ª vez baixa o leitor de fala (~150 MB) "
                                    f"e cada corte demora um pouco mais.")
 
+    def _previa_depois(self):
+        """Atualiza a prévia um pouquinho depois de parar de digitar."""
+        if getattr(self, "_prev_id", None):
+            self.after_cancel(self._prev_id)
+        self._prev_id = self.after(700, lambda: (setattr(self, "_prev_id", None), self.previa()))
+
     def _mudou_texto(self, salvar=True):
         if self.etq_on.get():
             self.box_etq.pack(anchor="w", padx=56, pady=(2, 4), after=self.lin_etq)
@@ -2074,6 +2080,7 @@ class App(ctk.CTk):
             self.box_etq.pack_forget()
         if salvar:
             self._estado_mudou()
+            self.previa()
 
     # ------------------------------------------------------------ arrastar e soltar (Windows)
     def _arrastar_e_soltar(self):
@@ -2105,8 +2112,17 @@ class App(ctk.CTk):
         except ValueError:
             return padrao
 
-    def opcoes(self):
-        return {"layout": {"react": "dividida", "avatar": "dividida"}.get(self.formato, self.formato),
+    def _etiqueta(self, n=1):
+        """Texto na tela do corte n (em 'Dividir vídeo' soma ' • PARTE n')."""
+        if not self.etq_on.get():
+            return None
+        base = self.etq.get().strip().upper()
+        if self.lista_tipo == "dividir" or (not self.segs and self.corte_modo == "dividir"):
+            return f"{base} • PARTE {n}" if base else f"PARTE {n}"
+        return base or None
+
+    def opcoes(self, n=1):
+        return {"etiqueta": self._etiqueta(n),"layout": {"react": "dividida", "avatar": "dividida"}.get(self.formato, self.formato),
                 "zoom": max(10, self.zoom.get()) / 100, "zoom_cam": max(10, self.zoom_cam.get()) / 100,
                 "volume": self.volume.get() / 100, "barra": self.barra_on.get(),
                 "fonte_baixo": self._fonte_baixo(),
@@ -2603,7 +2619,7 @@ class App(ctk.CTk):
             self.status("Espere a prévia que já está sendo preparada terminar.")
             return
         self.preparando = True
-        op = self.opcoes()
+        op = self.opcoes(next((k for k, x in enumerate(self.segs, 1) if x is s), 1))
         bt.configure(state="disabled", text="…")
         self.fechar_player(prev=False)
         self.prev.configure(image="", text="Preparando a prévia...")
@@ -2865,7 +2881,7 @@ class App(ctk.CTk):
         os.makedirs(pasta, exist_ok=True)
         tipo = self.lista_tipo
         op_base = self.opcoes()
-        etq_on, etq_base = self.etq_on.get(), self.etq.get().strip().upper()
+        etqs = {i: self._etiqueta(i) for i, _ in escolhidos}   # lido aqui (fora da thread)
         legendas = self.leg_on.get()
         prefixo = {"dividir": "parte", "manual": "corte"}.get(tipo, "momento")
         self.cancelar = False
@@ -2891,8 +2907,7 @@ class App(ctk.CTk):
                     if self.cancelar:
                         break
                     op = dict(op_base)
-                    if etq_on:
-                        op["etiqueta"] = (f"{etq_base} • PARTE {i}" if etq_base else f"PARTE {i}") if tipo == "dividir" else (etq_base or None)
+                    op["etiqueta"] = etqs.get(i)
                     base_txt = f"{k + 1} de {len(escolhidos)}  ({cc.fmt(s['inicio'])} → {cc.fmt(s['fim'])})"
                     if legendas:
                         self.status(f"Escrevendo legendas {base_txt}...", k / len(escolhidos))
