@@ -867,7 +867,7 @@ def detectar_camera(path, total, pular_ini=0, pular_fim=0, n=24, progresso=None)
     def caixa(cx, cy, fw):
         def borda(passos, linha):
             for p in passos:
-                if linha(p) > 0.42:
+                if linha(p) > 0.34:
                     return p
             return None
         y1, y2 = int(max(0, cy - fw)), int(min(H0, cy + fw))

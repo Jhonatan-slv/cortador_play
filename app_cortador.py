@@ -1627,11 +1627,12 @@ class App(ctk.CTk):
         l = ctk.CTkFrame(self.box_react_av, fg_color="transparent")
         l.pack(anchor="w", pady=2)
         ctk.CTkLabel(l, text="Webcam:", text_color=TXT).pack(side="left")
-        self.baixo = ctk.CTkSegmentedButton(l, values=["Detectar câmera automaticamente", "Escolher o canto"],
-                                            selected_color=CYAN, selected_hover_color=CYAN_H,
-                                            command=lambda _=None: (self.mudou_formato(), self._estado_mudou()))
-        self.baixo.set("Escolher o canto" if e["baixo"] == "canto" else "Detectar câmera automaticamente")
+        self.baixo = ctk.CTkSegmentedButton(l, values=[self.CAM_AUTO, self.CAM_MANUAL], selected_color=PINK,
+                                            selected_hover_color=PINK_H, command=lambda _=None: self.mudou_baixo())
+        self.baixo.set(self.CAM_MANUAL if e["baixo"] in ("manual", "canto") else self.CAM_AUTO)
         self.baixo.pack(side="left", padx=6)
+        self.bt_sel = ctk.CTkButton(self.box_react_av, text="✏  Selecionar a webcam de novo", height=30, fg_color=BTN,
+                                    hover_color=BTN_H, text_color=TITULO, command=lambda: self.abrir_selecao())
         self.box_canto = ctk.CTkFrame(self.box_react_av, fg_color="transparent")
         l = ctk.CTkFrame(self.box_canto, fg_color="transparent")
         l.pack(anchor="w", pady=2)
@@ -1797,7 +1798,7 @@ class App(ctk.CTk):
                 "qtd": int(self.qtd.get()), "dur": self.dur.get(),
                 "preset": self.om_preset.get(),
                 "layout": {"react": "dividida", "avatar": "dividida"}.get(self.formato, self.formato),
-                "baixo": "personagem" if self.formato == "avatar" else ("canto" if self.baixo.get() == "Escolher o canto" else "camera"),
+                "baixo": "personagem" if self.formato == "avatar" else ("manual" if self._modo_manual() else "camera"),
                 "canto": self.canto.get(), "ctam": int(self.ctam.get()), "zoom": int(self.zoom.get()),
                 "zoom_cam": int(self.zoom_cam.get()), "volume": int(self.volume.get()), "leg_on": self.leg_on.get(),
                 "barra": self.barra_on.get(), "etq_on": self.etq_on.get(), "etq": self.etq.get().strip()}
@@ -1822,12 +1823,10 @@ class App(ctk.CTk):
             self.lin_pular.pack(anchor="w", padx=14, pady=(4, 4), fill="x", before=self.fim_card2)
             self.box_zoom.pack(fill="x")
             self.box_extra_av.pack(fill="x", before=self.fim_card4)
-            self.box_react_av.pack(anchor="w", padx=10, pady=(0, 8))
         else:
             self.lin_pular.pack_forget()
             self.box_zoom.pack_forget()
             self.box_extra_av.pack_forget()
-            self.box_react_av.pack_forget()
         self.mudou_formato(prev=False)
         self.lb_cam.configure(text=self._texto_camera())
         if salvar:
@@ -1932,10 +1931,10 @@ class App(ctk.CTk):
         self.box_avatar.pack_forget()
         if self.formato == "react":
             self.box_react.pack(fill="x", padx=14, pady=(2, 4), after=self.lb_fmt)
-            if self.baixo.get() == "Escolher o canto" and self.seg_ui.get() == "Avançado":
-                self.box_canto.pack(anchor="w", pady=2)
+            if self._modo_manual():
+                self.bt_sel.pack(anchor="w", pady=(4, 2))
             else:
-                self.box_canto.pack_forget()
+                self.bt_sel.pack_forget()
             if self._usa_camera():
                 self.buscar_camera()
             self.lb_cam.configure(text=self._texto_camera())
@@ -1953,13 +1952,51 @@ class App(ctk.CTk):
         if prev:
             self.previa()
 
+    CAM_AUTO, CAM_MANUAL = "🔎 Automático", "✂ Selecionar na tela"
+
+    def _modo_manual(self):
+        return self.baixo.get() == self.CAM_MANUAL
+
     def _usa_camera(self):
-        return self.formato == "react" and (self.baixo.get() != "Escolher o canto" or self.seg_ui.get() != "Avançado")
+        """React com a webcam achada sozinha (precisa procurar no vídeo)."""
+        return self.formato == "react" and not self._modo_manual()
+
+    def _caixa_manual(self):
+        return ler_config().get("cam_manual", {}).get(self.video) if self.video else None
+
+    def _caixa_cam(self):
+        if self._modo_manual():
+            return self._caixa_manual()
+        return self.cam_box if self.cam_video == self.video else None
+
+    def _falta_selecao(self):
+        return self.formato == "react" and self._modo_manual() and self.video and not self._caixa_manual()
 
     def _fonte_baixo(self):
-        if self.formato == "avatar":
-            return "personagem"
-        return "camera" if self._usa_camera() else "canto"
+        return "personagem" if self.formato == "avatar" else "camera"
+
+    def mudou_baixo(self):
+        self.mudou_formato(prev=False)
+        self._estado_mudou()
+        if self._falta_selecao():
+            self.abrir_selecao()
+        else:
+            self.previa()
+
+    def abrir_selecao(self, depois=None):
+        if not self.video:
+            return messagebox.showinfo("Cortador Play", "Adicione um vídeo primeiro.")
+        JanelaSelecao(self, depois)
+
+    def definir_cam_manual(self, caixa):
+        """Guarda a área da webcam que a pessoa marcou (por vídeo)."""
+        cfg = ler_config().get("cam_manual", {})
+        cfg.pop(self.video, None)
+        cfg[self.video] = [round(float(v), 4) for v in caixa]
+        salvar_config(cam_manual=dict(list(cfg.items())[-30:]))
+        self.lb_cam.configure(text=self._texto_camera())
+        self.fechar_player(prev=False)
+        self.previa()
 
     # ------------------------------------------------------------ estilos prontos (presets)
     def atualizar_presets(self, selecionar=None):
@@ -2073,7 +2110,7 @@ class App(ctk.CTk):
                 "zoom": max(10, self.zoom.get()) / 100, "zoom_cam": max(10, self.zoom_cam.get()) / 100,
                 "volume": self.volume.get() / 100, "barra": self.barra_on.get(),
                 "fonte_baixo": self._fonte_baixo(),
-                "cam_box": self.cam_box if self.cam_video == self.video else None,
+                "cam_box": self._caixa_cam(),
                 "src_wh": (self.info.get("w") or 1920, self.info.get("h") or 1080),
                 **self._opcoes_pref(),
                 "canto": self.canto.get(), "canto_tam": self.ctam.get() / 100}
@@ -2154,9 +2191,12 @@ class App(ctk.CTk):
             self.previa()
 
     def _texto_camera(self):
-        manual = self.baixo.get() == "Escolher o canto" and self.seg_ui.get() == "Avançado"
-        if manual:
-            return "Recorta o canto escolhido do vídeo e mostra inteiro embaixo."
+        if self._modo_manual():
+            if not self.video:
+                return "Depois de adicionar o vídeo, você marca com o mouse onde a webcam está."
+            if self._caixa_manual():
+                return "✅ Usando a área que você marcou: a webcam aparece inteira embaixo."
+            return "Clique em '✏ Selecionar a webcam' e marque com o mouse onde ela está."
         if not self.video:
             return "Em cima o vídeo inteiro; embaixo a webcam que aparecer no vídeo (o app acha sozinho)."
         if self.cam_buscando:
@@ -2164,9 +2204,7 @@ class App(ctk.CTk):
         if self.cam_video == self.video and self.cam_box:
             return "✅ Webcam encontrada! Ela vai aparecer inteira embaixo."
         if self.cam_video == self.video:
-            dica = ("Escolha 'Escolher o canto' e diga onde ela está." if self.seg_ui.get() == "Avançado" else
-                    "Passe pro modo Avançado (lá em cima) pra escolher o canto onde ela está.")
-            return "⚠ Não achei uma webcam neste vídeo. " + dica
+            return "⚠ Não achei uma webcam neste vídeo. Use '✂ Selecionar na tela' e marque onde ela está."
         return "Em cima o vídeo inteiro; embaixo a webcam que aparecer no vídeo."
 
     def buscar_camera(self, depois=None):
@@ -2555,6 +2593,8 @@ class App(ctk.CTk):
         """Gera uma versão rápida do trecho e toca aqui dentro do programa."""
         if not self.video:
             return
+        if self._falta_selecao():
+            return self.abrir_selecao(depois=lambda: self.assistir(s, bt))
         if self._usa_camera() and self.cam_video != self.video:
             bt.configure(state="disabled", text="…")
             self.buscar_camera(depois=lambda: self.assistir(s, bt))
@@ -2804,6 +2844,8 @@ class App(ctk.CTk):
         if self.formato == "avatar" and not cc.pasta_personagem():
             messagebox.showinfo("Cortador Play", "Adicione um avatar primeiro (botão '➕ Adicionar avatar').")
             return
+        if self._falta_selecao():
+            return self.abrir_selecao(depois=lambda: self.cortar(apenas))
         if self.video and self._usa_camera() and self.cam_video != self.video:
             self.status("Procurando a webcam no vídeo antes de começar...")
             self.buscar_camera(depois=lambda: self.cortar(apenas))
@@ -2947,6 +2989,139 @@ class App(ctk.CTk):
         os.makedirs(p, exist_ok=True)
         if sys.platform == "win32":
             os.startfile(p)
+
+
+class JanelaSelecao(ctk.CTkToplevel):
+    """Marcar com o mouse onde a webcam está no vídeo (como um recorte de print)."""
+    CW, CH = 880, 495
+
+    def __init__(self, app, depois=None):
+        super().__init__(app)
+        self.app, self.depois = app, depois
+        self.title("Selecionar a webcam")
+        self.configure(fg_color=BG)
+        self.resizable(False, False)
+        app.update_idletasks()
+        w, h = self.CW + 40, self.CH + 230
+        self.geometry(f"{w}x{h}+{max(0, app.winfo_rootx() + (app.winfo_width() - w) // 2)}+{max(0, app.winfo_rooty() + 30)}")
+        self.transient(app)
+        self.after(150, lambda: (self.lift(), self.focus_force(), self.grab_set()))
+        ctk.CTkLabel(self, text="✂  Selecionar a webcam", font=ctk.CTkFont(size=18, weight="bold"),
+                     text_color=TITULO).pack(anchor="w", padx=20, pady=(14, 0))
+        ctk.CTkLabel(self, text="Clique e arraste o mouse em volta da webcam, bem rente às bordas dela. "
+                                "Essa área aparece inteira na parte de baixo do corte.",
+                     text_color=SUB, wraplength=self.CW).pack(anchor="w", padx=20, pady=(0, 6))
+        self.cv = tk.Canvas(self, width=self.CW, height=self.CH, bg=FUNDO2, highlightthickness=0, cursor="crosshair")
+        self.cv.pack(padx=20)
+        self.cv.bind("<ButtonPress-1>", self._ini)
+        self.cv.bind("<B1-Motion>", self._arrasta)
+        self.cv.bind("<ButtonRelease-1>", self._solta)
+        l = ctk.CTkFrame(self, fg_color="transparent")
+        l.pack(fill="x", padx=20, pady=(8, 0))
+        ctk.CTkLabel(l, text="Momento do vídeo:", text_color=TXT).pack(side="left")
+        self.lb_t = ctk.CTkLabel(l, text="", text_color=YEL, width=60)
+        self.t = min(app.total / 2, 60) if app.total else 0
+        self.sl = ctk.CTkSlider(l, from_=0, to=max(1, app.total - 1), width=560, progress_color=CYAN, button_color=CYAN,
+                                command=lambda v: self.lb_t.configure(text=mmss(v)))
+        self.sl.set(self.t)
+        self.sl.bind("<ButtonRelease-1>", lambda e: self._carregar(self.sl.get()))
+        self.sl.pack(side="left", padx=8)
+        self.lb_t.pack(side="left")
+        ctk.CTkLabel(self, text="Dica: se a webcam não aparece nessa imagem, mude o momento do vídeo.",
+                     text_color=SUB).pack(anchor="w", padx=20)
+        bts = ctk.CTkFrame(self, fg_color="transparent")
+        bts.pack(fill="x", padx=20, pady=(8, 14))
+        self.lb_info = ctk.CTkLabel(bts, text="Nenhuma área marcada ainda.", text_color=SUB)
+        self.lb_info.pack(side="left")
+        ctk.CTkButton(bts, text="Cancelar", width=110, height=40, fg_color="transparent", border_width=2, border_color=BORDA,
+                      hover_color=HOVER2, text_color=TITULO, command=self.destroy).pack(side="right", padx=(8, 0))
+        self.bt_ok = ctk.CTkButton(bts, text="✓  Usar esta área", width=180, height=40, fg_color=PINK, hover_color=PINK_H,
+                                   font=ctk.CTkFont(size=14, weight="bold"), state="disabled", command=self.usar)
+        self.bt_ok.pack(side="right")
+        self.img = None
+        self.ret = None          # retângulo em pixels do canvas
+        self.a = None
+        self.area = (0, 0, self.CW, self.CH)   # onde a imagem do vídeo ocupa o canvas
+        ant = app._caixa_manual() or (app.cam_box if app.cam_video == app.video else None)
+        self._carregar(self.t, ant)
+
+    def _carregar(self, t, caixa=None):
+        self.lb_t.configure(text=mmss(t))
+        video, tmp = self.app.video, self.app.tmpdir
+
+        def job():
+            out = os.path.join(tmp, f"sel_{int(time.time() * 1000)}.jpg")
+            if cc.quadro(video, t, out, 1280):
+                im = Image.open(out)
+                im.load()
+                self.after(0, lambda: self._mostrar(im, caixa))
+        threading.Thread(target=job, daemon=True).start()
+
+    def _mostrar(self, im, caixa=None):
+        if not self.winfo_exists():
+            return
+        esc = min(self.CW / im.width, self.CH / im.height)
+        w, h = int(im.width * esc), int(im.height * esc)
+        x0, y0 = (self.CW - w) // 2, (self.CH - h) // 2
+        self.area = (x0, y0, x0 + w, y0 + h)
+        self.img = ImageTk.PhotoImage(im.resize((w, h), Image.LANCZOS))
+        self.cv.delete("all")
+        self.cv.create_image(x0, y0, image=self.img, anchor="nw")
+        if caixa:
+            fx, fy, fw, fh = caixa
+            self.ret = [x0 + fx * w, y0 + fy * h, x0 + (fx + fw) * w, y0 + (fy + fh) * h]
+        self._desenhar()
+
+    def _limitar(self, x, y):
+        x0, y0, x1, y1 = self.area
+        return min(max(x, x0), x1), min(max(y, y0), y1)
+
+    def _ini(self, e):
+        self.a = self._limitar(e.x, e.y)
+        self.ret = [*self.a, *self.a]
+        self._desenhar()
+
+    def _arrasta(self, e):
+        if self.a:
+            b = self._limitar(e.x, e.y)
+            self.ret = [min(self.a[0], b[0]), min(self.a[1], b[1]), max(self.a[0], b[0]), max(self.a[1], b[1])]
+            self._desenhar()
+
+    def _solta(self, e):
+        self._arrasta(e)
+        self.a = None
+
+    def _desenhar(self):
+        self.cv.delete("sel")
+        if not self.ret:
+            return
+        x0, y0, x1, y1 = self.ret
+        ax0, ay0, ax1, ay1 = self.area
+        # escurece o que fica fora da seleção
+        for r in ((ax0, ay0, ax1, y0), (ax0, y1, ax1, ay1), (ax0, y0, x0, y1), (x1, y0, ax1, y1)):
+            if r[2] > r[0] and r[3] > r[1]:
+                self.cv.create_rectangle(*r, fill="#000000", stipple="gray50", outline="", tags="sel")
+        self.cv.create_rectangle(x0, y0, x1, y1, outline=PINK, width=3, tags="sel")
+        for cx, cy in ((x0, y0), (x1, y0), (x0, y1), (x1, y1)):
+            self.cv.create_rectangle(cx - 5, cy - 5, cx + 5, cy + 5, fill=PINK, outline="#ffffff", tags="sel")
+        w, h = x1 - x0, y1 - y0
+        ok = w >= 20 and h >= 20
+        aw, ah = ax1 - ax0, ay1 - ay0
+        sw, sh = self.app.info.get("w") or 1920, self.app.info.get("h") or 1080
+        self.lb_info.configure(text=f"Área marcada: {int(w / aw * sw)} x {int(h / ah * sh)} pixels do vídeo" if ok else
+                               "Arraste um retângulo maior em volta da webcam.", text_color=TXT if ok else YEL)
+        self.bt_ok.configure(state="normal" if ok else "disabled")
+
+    def usar(self):
+        x0, y0, x1, y1 = self.ret
+        ax0, ay0, ax1, ay1 = self.area
+        aw, ah = ax1 - ax0, ay1 - ay0
+        caixa = ((x0 - ax0) / aw, (y0 - ay0) / ah, (x1 - x0) / aw, (y1 - y0) / ah)
+        self.app.definir_cam_manual(caixa)
+        depois = self.depois
+        self.destroy()
+        if depois:
+            self.app.after(100, depois)
 
 
 class JanelaEditar(ctk.CTkToplevel):
