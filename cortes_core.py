@@ -516,8 +516,15 @@ def montar(entrada, inicio, fim, saida, op, tmp, previa=False, enc="libx264"):
     if op.get("etiqueta"):
         png = os.path.join(tmp, "etq.png")
         etiqueta_png(op["etiqueta"], png)
-        cmd += ["-i", png]
-        fc.append(f"[{n}:v]scale={W}:{H}[etq];[{ult}][etq]overlay=0:0[v_e]")
+        seg_t = float(op.get("etq_tempo", 2) or 0)      # 0 = o vídeo todo
+        if 0 < seg_t < dur:
+            # aparece no começo e some suave depois de alguns segundos
+            cmd += ["-loop", "1", "-framerate", "30", "-t", f"{dur:.3f}", "-i", png]
+            fc.append(f"[{n}:v]scale={W}:{H},format=rgba,fade=t=out:st={max(0.0, seg_t - 0.35):.2f}:d=0.35:alpha=1[etq];"
+                      f"[{ult}][etq]overlay=0:0:shortest=1[v_e]")
+        else:
+            cmd += ["-i", png]
+            fc.append(f"[{n}:v]scale={W}:{H}[etq];[{ult}][etq]overlay=0:0[v_e]")
         n += 1
         ult = "v_e"
     if op.get("barra"):
@@ -815,6 +822,64 @@ def _caixa_moldura(E, quadros):
     return melhor
 
 
+def _caixa_parada(quadros, faces=()):
+    """Acha a webcam pelo jeito que ela se comporta: um retângulo com o fundo (quarto) parado,
+    enquanto o jogo/vídeo em volta muda o tempo todo. Funciona sem moldura e com a pessoa de lado."""
+    import cv2
+    A = np.array(quadros, dtype=np.float32)
+    H0, W0 = A.shape[1:]
+    k = 4                                            # trabalha em tamanho menor (mais rápido)
+    w, h = W0 // k, H0 // k
+    S = cv2.resize(A.std(0), (w, h), interpolation=cv2.INTER_AREA)       # quanto cada ponto muda
+    M = cv2.resize(A.mean(0), (w, h), interpolation=cv2.INTER_AREA)
+    tex = np.sqrt(np.clip(cv2.blur(M * M, (5, 5)) - cv2.blur(M, (5, 5)) ** 2, 0, None))   # tem desenho (não é tarja preta)
+    lim = min(14.0, max(4.0, 0.45 * float(np.median(S))))
+    parado = ((S < lim) & (tex > 3)).astype(np.uint8)
+    if parado.mean() > 0.85:                         # vídeo quase todo parado: este método não serve
+        return None
+    tam = max(5, int(min(w, h) * 0.09)) | 1
+    fechado = cv2.morphologyEx(parado, cv2.MORPH_CLOSE, np.ones((tam, tam), np.uint8))   # junta a pessoa (que se mexe)
+    fechado = cv2.morphologyEx(fechado, cv2.MORPH_OPEN, np.ones((5, 5), np.uint8))
+    n, rot, est, _ = cv2.connectedComponentsWithStats(fechado, 8)
+    melhor, nota_m = None, 0
+    for i in range(1, n):
+        x, y, bw, bh, area = est[i]
+        a_rel = bw * bh / (w * h)
+        if not (0.015 < a_rel < 0.40) or not (0.5 < bw / max(1, bh) < 3.2):
+            continue
+        cheio = area / max(1, bw * bh)               # parece um retângulo?
+        if cheio < 0.62:
+            continue
+        canto = 1 + (min(x, w - x - bw) <= w * 0.06) + (min(y, h - y - bh) <= h * 0.06)
+        rosto = any(x * k <= fx <= (x + bw) * k and y * k <= fy <= (y + bh) * k for fx, fy in faces)
+        if not rosto and a_rel < 0.05:              # quadradinho parado sem rosto (ex.: minimapa do jogo)
+            continue
+        nota = cheio ** 2 * np.sqrt(a_rel) * canto * (3 if rosto else 1)
+        if nota > nota_m:
+            melhor, nota_m = (x, y, bw, bh, i), nota
+    if not melhor:
+        return None
+    x, y, bw, bh, i = melhor
+    # borda certinha: usa só os pontos parados de verdade dentro da região encontrada
+    dentro = (rot == i) & (parado > 0)
+    linhas, colunas = np.where(dentro.any(1))[0], np.where(dentro.any(0))[0]
+    if len(linhas) and len(colunas):
+        # ignora fiapos: cada lado precisa ter pontos parados numa boa parte da linha/coluna
+        frac_l = dentro.sum(1) / max(1, bw)
+        frac_c = dentro.sum(0) / max(1, bh)
+        ys = [r for r in range(y, y + bh) if frac_l[r] > 0.25] or list(linhas)
+        xs = [c for c in range(x, x + bw) if frac_c[c] > 0.25] or list(colunas)
+        x0, x1, y0, y1 = min(xs), max(xs) + 1, min(ys), max(ys) + 1
+    else:
+        x0, y0, x1, y1 = x, y, x + bw, y + bh
+    # encostou quase na beirada do vídeo: vai até a beirada
+    x0 = 0 if x0 <= 2 else x0
+    y0 = 0 if y0 <= 2 else y0
+    x1 = w if x1 >= w - 2 else x1
+    y1 = h if y1 >= h - 2 else y1
+    return (x0 * k, y0 * k, x1 * k, y1 * k)
+
+
 def detectar_camera(path, total, pular_ini=0, pular_fim=0, n=24, progresso=None):
     """Acha onde fica a webcam (pequena ou grande) e devolve a caixa (x, y, w, h) em frações do quadro,
     já centralizada no rosto. Plano B: moldura retangular parada com movimento dentro."""
@@ -832,10 +897,14 @@ def detectar_camera(path, total, pular_ini=0, pular_fim=0, n=24, progresso=None)
         vistos = []
         eq = cv2.equalizeHist(g)
         # combinações que mais acham rosto (rápido); o de perfil só entra se nada foi achado ainda
-        pares = [(g, cascs[0]), (eq, cascs[0]), (eq, cascs[1])] + ([(eq, cascs[2])] if not faces else [])
-        for img, casc in pares:
+        pares = [(g, cascs[0], False), (eq, cascs[0], False), (eq, cascs[1], False)]
+        if not faces:   # rosto de lado: olhando pra esquerda e (espelhado) pra direita
+            pares += [(eq, cascs[2], False), (cv2.flip(eq, 1), cascs[2], True)]
+        for img, casc, esp in pares:
             if not casc.empty():
                 for (x, y, w, h) in casc.detectMultiScale(img, 1.1, 4, minSize=(14, 14)):
+                    if esp:
+                        x = img.shape[1] - x - w
                     c = (x + w / 2, y + h / 2)
                     if all(abs(c[0] - v[0]) > w * 0.5 or abs(c[1] - v[1]) > w * 0.5 for v in vistos):
                         vistos.append(c)
@@ -920,6 +989,13 @@ def detectar_camera(path, total, pular_ini=0, pular_fim=0, n=24, progresso=None)
             # achou a moldura inteira: recorta exatamente a webcam, no formato dela (tira a linha da borda)
             m = max(2, int(min(larg, alt) * 0.015))
             return frac(esq + m, cima + m, dir_ - m, baixo - m)
+    # sem moldura clara: procura o retângulo de fundo parado (com preferência pro que tem rosto)
+    r = _caixa_parada(quadros, [(f[1], f[2]) for f in faces])
+    if r:
+        return frac(*r)
+    if melhor:
+        (esq, cima, dir_, baixo), gr = melhor
+        cx, cy, fw = gr["cx"], gr["cy"], gr["w"]
         # centraliza no rosto: mesma distância pros dois lados, sem sair da moldura nem do quadro
         meia = min(cx - esq, dir_ - cx, cx, W0 - cx)
         meia = max(meia, min(fw * 0.8, cx, W0 - cx))
@@ -938,7 +1014,7 @@ def detectar_camera(path, total, pular_ini=0, pular_fim=0, n=24, progresso=None)
 
 
 # ---------------------------------------------------------------- atualização
-VERSAO = "1.24"
+VERSAO = "1.25"
 BETA = True
 REPO = "Jhonatan-slv/cortador_play"
 

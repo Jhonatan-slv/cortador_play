@@ -63,7 +63,7 @@ PREF_PADRAO = {"leg_estilo": "Gamer", "leg_fonte": "Arial Black", "leg_tam": "M"
 # o que a tela principal guarda entre uma vez e outra (valores recomendados)
 ESTADO_PADRAO = {"ui": "simples", "corte": "melhores", "qtd": 5, "dur": "60s", "preset": "Gameplay", "layout": "blur",
                  "baixo": "camera", "canto": "Superior direito", "ctam": 28, "zoom": 100, "zoom_cam": 100, "volume": 100,
-                 "leg_on": True, "barra": True, "etq_on": False, "etq": ""}
+                 "leg_on": True, "barra": True, "etq_on": False, "etq": "", "etq_tempo": 2}
 # estilos prontos: só combinam opções que o app já tem
 PRESETS_PADRAO = {
     "Gameplay":     {"layout": "blur", "dur": "60s", "leg_on": True, "leg_estilo": "Gamer", "leg_tam": "M", "zoom": 100, "barra": True},
@@ -1687,6 +1687,14 @@ class App(ctk.CTk):
             self.etq.insert(0, e["etq"])
         self.etq.pack(anchor="w")
         self.etq.bind("<KeyRelease>", lambda ev: (self._estado_mudou(), self._previa_depois()))
+        l2 = ctk.CTkFrame(self.box_etq, fg_color="transparent")
+        l2.pack(anchor="w", pady=(4, 0))
+        ctk.CTkLabel(l2, text="Mostrar:", text_color=TXT).pack(side="left")
+        self.etq_tempo = ctk.CTkSegmentedButton(l2, values=["Só nos 2 primeiros segundos", "O vídeo todo"],
+                                                selected_color=PINK, selected_hover_color=PINK_H,
+                                                command=lambda _=None: self._estado_mudou())
+        self.etq_tempo.set("O vídeo todo" if e.get("etq_tempo", 2) == 0 else "Só nos 2 primeiros segundos")
+        self.etq_tempo.pack(side="left", padx=6)
         ctk.CTkLabel(self.box_etq, text="Aparece no topo do corte. Em 'Dividir vídeo' soma ' • PARTE 1, 2, 3...' sozinho.",
                      text_color=SUB, wraplength=360, justify="left", anchor="w").pack(anchor="w", pady=(2, 0))
         self.box_extra_av = ctk.CTkFrame(c, fg_color="transparent")
@@ -1801,7 +1809,8 @@ class App(ctk.CTk):
                 "baixo": "personagem" if self.formato == "avatar" else ("manual" if self._modo_manual() else "camera"),
                 "canto": self.canto.get(), "ctam": int(self.ctam.get()), "zoom": int(self.zoom.get()),
                 "zoom_cam": int(self.zoom_cam.get()), "volume": int(self.volume.get()), "leg_on": self.leg_on.get(),
-                "barra": self.barra_on.get(), "etq_on": self.etq_on.get(), "etq": self.etq.get().strip()}
+                "barra": self.barra_on.get(), "etq_on": self.etq_on.get(), "etq": self.etq.get().strip(),
+                "etq_tempo": 0 if self.etq_tempo.get() == "O vídeo todo" else 2}
 
     def _estado_mudou(self, *_):
         """Guarda as escolhas da tela (com um pequeno atraso pra não gravar a cada tecla)."""
@@ -2122,7 +2131,7 @@ class App(ctk.CTk):
         return base or None
 
     def opcoes(self, n=1):
-        return {"etiqueta": self._etiqueta(n),"layout": {"react": "dividida", "avatar": "dividida"}.get(self.formato, self.formato),
+        return {"etiqueta": self._etiqueta(n), "etq_tempo": 0 if self.etq_tempo.get() == "O vídeo todo" else 2,"layout": {"react": "dividida", "avatar": "dividida"}.get(self.formato, self.formato),
                 "zoom": max(10, self.zoom.get()) / 100, "zoom_cam": max(10, self.zoom_cam.get()) / 100,
                 "volume": self.volume.get() / 100, "barra": self.barra_on.get(),
                 "fonte_baixo": self._fonte_baixo(),
