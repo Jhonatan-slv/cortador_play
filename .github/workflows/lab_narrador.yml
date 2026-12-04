@@ -1,0 +1,21 @@
+name: Lab Narrador minha voz (teste)
+on:
+  push:
+    branches: ["lab-narrador-voz"]
+permissions:
+  contents: write
+jobs:
+  teste:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -r lab_narrador/requirements.txt
+      - run: python lab_narrador/teste.py
+      - name: Guardar os audios de teste
+        run: |
+          git config user.name "lab-bot"; git config user.email "lab-bot@users.noreply.github.com"
+          mkdir -p resultado && cp saida/*.mp3 resultado/
+          git add resultado && git commit -m "resultado do teste" && git push

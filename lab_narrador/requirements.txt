@@ -1,0 +1,7 @@
+edge-tts>=7.0
+gradio>=4.40
+imageio-ffmpeg>=0.5
+numpy
+onnxruntime
+soundfile
+soxr
